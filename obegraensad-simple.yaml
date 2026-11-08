@@ -46,8 +46,10 @@ web_server:
   version: 3
 
 # Brightness calibration: PWM level 16/255 is still dark, 17/255 is the
-# lowest visible level. min_power maps level 0+ to 17/255, zero_means_zero
-# keeps 0 really off. The slider shows "PWM level - 16":
+# lowest visible level. min_power = 16/255 and level = slider/239 give
+# PWM = (16 + slider)/255. zero_means_zero keeps level 0.0 really off, so
+# slider 1 must map to a level > 0 (it used to map to 0.0 and stayed dark).
+# The slider shows "PWM level - 16":
 #   0 = off, 1 = 17/255 (dimmest), ..., 239 = 255/255 (full).
 # No light entity (and so no gamma curve) in between, so slider value and
 # PWM level match 1:1. The on/off switch is derived from the slider
@@ -61,7 +63,7 @@ output:
     # 300 Hz flickers least: fewer PWM edges = fewer wrong pixels.
     # 1 kHz (default) and 5 kHz were both worse. Do not change.
     frequency: 300Hz
-    min_power: 0.0667   # 17/255
+    min_power: 0.0627451   # 16/255
     zero_means_zero: true
 
 globals:
@@ -85,8 +87,8 @@ number:
       - lambda: |-
           int n = (int) x;
           if (n > 0) id(last_on_level) = n;
-          // 1..239 -> 0..1, scaled by min_power to 17/255..255/255
-          id(matrix_brightness).set_level(n > 0 ? (n - 1) / 238.0f : 0.0f);
+          // 1..239 -> 1/239..1, mapped by min_power to 17/255..255/255
+          id(matrix_brightness).set_level(n / 239.0f);
 
 switch:
   - platform: template
