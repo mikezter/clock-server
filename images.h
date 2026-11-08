@@ -8,45 +8,57 @@
 
 // ============================================================
 // ANIMATIONS
-// These functions take the current anim_frame counter and
-// draw directly onto the display each call.
+// These functions take the frame counter of the display lambda
+// (one frame per update_interval, i.e. every 100 ms) and draw
+// directly onto the display each call.
 //
-// Fake brightness levels are achieved by only lighting a pixel
-// on certain frames (e.g. every other frame = ~50% brightness).
-// The interval component drives anim_frame forward at 80ms.
+// The panel is 1 bit per pixel. Faking brightness by lighting a
+// pixel only on some frames does not work at 10 fps: it shows up
+// as blinking, not as dimming. Prefer spatial patterns.
 //
 // Usage in ESPHome lambda:
-//   draw_matrix(it, id(anim_frame));
+//   draw_matrix(it, frame);
 // ============================================================
 
 // ------------------------------------------------------------
 // Matrix effect
 //
-// 16 independent columns, each with a falling "head" and a
-// fading trail behind it. Three brightness levels:
-//   head        = always on  (full brightness)
-//   trail[0..1] = on 2 out of 4 frames (~50%)
-//   trail[2..5] = on 1 out of 4 frames (~25%)
+// 16 independent columns, each with a falling "head" and a trail
+// behind it. The trail fades out spatially, never over time:
+//   head + 2 pixels behind it = solid
+//   rest of the trail         = every other pixel (dotted)
+// The dot pattern is relative to the head, so it moves with the
+// drop and nothing blinks.
 //
-// Column timing is staggered using a per-column seed so they
-// don't all move in lockstep.
+// Each column has its own speed (one row every 1..3 frames,
+// i.e. 100..300 ms) and is re-randomised when it restarts.
 // ------------------------------------------------------------
 
 // State lives in static locals so it persists across lambda calls.
 inline void draw_matrix(esphome::display::Display &it, int frame) {
-  static int  drop_y[16]    = {-3,-7,-1,-5,-9,-2,-6,-4,-8,-1,-5,-3,-7,-2,-6,-4};
-  static int  trail_len[16] = { 5, 7, 4, 6, 8, 5, 7, 4, 6, 8, 5, 6, 7, 4, 8, 5};
-  static bool initialised   = false;
+  (void) frame;  // per-column tick counters instead, see below
+  static int      drop_y[16]    = {-3,-7,-1,-5,-9,-2,-6,-4,-8,-1,-5,-3,-7,-2,-6,-4};
+  static int      trail_len[16] = { 5, 7, 4, 6, 8, 5, 7, 4, 6, 8, 5, 6, 7, 4, 8, 5};
+  static uint8_t  speed[16]     = { 1, 2, 3, 2, 1, 3, 2, 1, 2, 3, 1, 2, 3, 1, 2, 2};
+  static uint8_t  tick[16]      = {};
+  static uint32_t rng           = 0x2545F491;
 
-  // Advance each column every 2 frames (columns move at 40ms per row).
-  if (frame % 2 == 0) {
-    for (int x = 0; x < 16; x++) {
-      drop_y[x]++;
-      // Once the whole trail has scrolled off the bottom, restart above top.
-      if (drop_y[x] - trail_len[x] > 15) {
-        drop_y[x]   = -2 - (x * 3 % 7);   // staggered re-entry
-        trail_len[x] = 4 + (x * 7 % 6);    // vary trail length 4..9
-      }
+  auto next = [&]() -> uint32_t {   // xorshift32
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+    return rng;
+  };
+
+  for (int x = 0; x < 16; x++) {
+    if (++tick[x] < speed[x]) continue;
+    tick[x] = 0;
+    drop_y[x]++;
+    // Once the whole trail has scrolled off the bottom, restart above top.
+    if (drop_y[x] - trail_len[x] > 15) {
+      drop_y[x]    = -1 - (int) (next() % 10);  // start 1..10 rows above
+      trail_len[x] = 4 + (int) (next() % 7);    // trail length 4..10
+      speed[x]     = 1 + (uint8_t) (next() % 3);
     }
   }
 
@@ -55,20 +67,7 @@ inline void draw_matrix(esphome::display::Display &it, int frame) {
     for (int y = 0; y < 16; y++) {
       int dist = head - y;              // 0 = head, positive = trail behind
       if (dist < 0 || dist > trail_len[x]) continue;
-
-      bool draw = false;
-      if (dist == 0) {
-        // Head: always on.
-        draw = true;
-      } else if (dist <= 2) {
-        // Near trail: on 2 out of every 4 frames (~50% brightness).
-        draw = (frame % 4 < 2);
-      } else {
-        // Far trail: on 1 out of every 4 frames (~25% brightness).
-        draw = (frame % 4 == 0);
-      }
-
-      if (draw) it.draw_pixel_at(x, y);
+      if (dist <= 2 || dist % 2 == 0) it.draw_pixel_at(x, y);
     }
   }
 }
@@ -82,7 +81,7 @@ inline void draw_matrix(esphome::display::Display &it, int frame) {
 // looks different. No rotation — keeps the code simple and
 // the 16-wide board readable.
 //
-// Piece advance rate: 1 row every 4 frames (every ~320ms).
+// Piece advance rate: 1 row every 4 frames (every 400 ms).
 // A new game starts automatically when the board fills up.
 // ------------------------------------------------------------
 
