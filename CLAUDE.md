@@ -8,7 +8,7 @@ Project **clock-server**: ESPHome firmware for an IKEA Obegränsad 16×16 LED pa
 - `obegraensad-simple.yaml`: minimal second device (node `obegraensad-simple`), clock only, no Worker/images; same pins and PWM settings
 - `images.h`: only the frame-based animations now (`draw_matrix`, `draw_tetris`, `draw_snake`), pulled in via `esphome: includes:`. The static bitmaps moved to the Worker (`GET /img/<id>`); the old C arrays are in git history
 - `components/obegraensad_panel/`: the display driver (`display.py`, `obegraensad_panel.{h,cpp}`)
-- `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`). Own docs in `worker/CLAUDE.md`. Deploy: `cd worker && npx wrangler deploy` (ask first); tests: `cd worker && npx vitest run`
+- `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`). Own docs in `worker/CLAUDE.md`. Deploy: `cd worker && npx wrangler deploy` (no need to ask; run the tests and commit first); tests: `cd worker && npx vitest run`
 - `climate/`: Go service `panel-climate` (user systemd unit, linked from here) that reads two SwitchBot meters (living room E0:A3:40:DB:F7:3C = dot 1 bottom left, freezer D7:35:34:35:17:7E = dot 2) via BlueZ D-Bus every 5 min and shows temp/humidity as drawing 12 for 1 min every 15 min, alternating every 15 s, then restores the previous state. Missing value = `--`, value older than 1 h = dot bottom right. A meter connected to the SwitchBot app (sync) stops advertising meanwhile. `systemctl --user reload panel-climate` = show now. Rebuild: `cd climate && go build -o panel-climate .`
 - `secrets.yaml` (gitignored; template in `secrets.yaml.example`), `.esphome/` (build cache), `.device-builder*` (Device Builder state, gitignored)
 - `.env/`: Python venv (uv) with `esphome`. It has absolute paths: after moving the repo, recreate it (`uv venv .env --python 3.11` + `uv pip install esphome==<version>`)
@@ -17,10 +17,12 @@ The YAML loads the component from the local path (`external_components: source: 
 
 ## Commands
 
+Flashing the panel and deploying the Worker need no confirmation, but always commit first, so what runs on the device/Worker matches a commit.
+
 ```bash
 .env/bin/esphome config  obegraensad-clock.yaml   # validate
 .env/bin/esphome compile obegraensad-clock.yaml   # build (~1 min cold)
-.env/bin/esphome run     obegraensad-clock.yaml   # build + OTA flash (touches the real device: ask first)
+.env/bin/esphome run     obegraensad-clock.yaml   # build + OTA flash (no need to ask; commit first)
 ```
 
 The Device Builder is not installed as a service right now; run it against the repo root with `esphome-device-builder .`. Its version history is disabled in `.device-builder-preferences.json` on purpose; otherwise it would commit into this repo.
