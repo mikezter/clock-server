@@ -1,0 +1,164 @@
+# Shared base for the Obegränsad panel devices.
+#
+# Both obegraensad-clock.yaml and obegraensad-simple.yaml pull this in with
+#   packages:
+#     base: !include common.yaml
+# so the two devices cannot drift apart. Everything that is identical on both
+# lives here: the board, the network/OTA/web stack, the panel wiring and the
+# whole brightness stack. Each device config adds only its identity, the
+# fallback-AP SSID, its display lambda and whatever features it has (the clock
+# device adds the Worker poll, images and animations).
+
+substitutions:
+  # Panel wiring and display timing (identical on both devices).
+  latch_pin: GPIO12
+  clock_pin: GPIO4
+  data_pin: GPIO5
+  button_pin: GPIO13
+  brightness_pin: GPIO14
+  display_rotation: "90"
+  display_update_interval: 100ms
+
+esphome:
+  min_version: 2025.11.0
+  name_add_mac_suffix: false
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [ obegraensad_panel ]
+
+esp8266:
+  board: d1_mini
+
+logger:
+
+# No Home Assistant needed: reboot_timeout 0s keeps the device from
+# rebooting every 15 min when no API client is connected.
+api:
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  min_auth_mode: WPA2
+  # ap.ssid is set per device (see the device configs)
+
+# Only useful together with the fallback AP: lets you enter new WiFi
+# credentials if the configured network is gone.
+captive_portal:
+
+web_server:
+  port: 80
+  version: 3
+
+# Brightness calibration: PWM level 16/255 is still dark, 17/255 is the
+# lowest visible level. min_power = 16/255 and level = slider/239 give
+# PWM = (16 + slider)/255. zero_means_zero keeps level 0.0 really off, so
+# slider 1 must map to a level > 0 (it used to map to 0.0 and stayed dark).
+# The slider shows "PWM level - 16":
+#   0 = off, 1 = 17/255 (dimmest), ..., 239 = 255/255 (full).
+# No light entity (and so no gamma curve) in between, so slider value and
+# PWM level match 1:1. The on/off switch is derived from the slider
+# (on = slider > 0), so the two can never disagree.
+output:
+  - platform: esp8266_pwm
+    id: matrix_brightness
+    pin:
+      number: ${brightness_pin}
+      inverted: true
+    # 300 Hz flickers least: fewer PWM edges = fewer wrong pixels.
+    # 1 kHz (default) and 5 kHz were both worse. Do not change.
+    frequency: 300Hz
+    min_power: 0.0627451   # 16/255
+    zero_means_zero: true
+
+globals:
+  - id: last_on_level
+    type: int
+    restore_value: no
+    initial_value: '239'   # slider value the switch turns back on to
+
+number:
+  - platform: template
+    id: brightness
+    name: "Helligkeit"
+    mode: slider
+    min_value: 0
+    max_value: 239
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 239
+    on_value:
+      - lambda: |-
+          int n = (int) x;
+          if (n > 0) id(last_on_level) = n;
+          // 1..239 -> 1/239..1, mapped by min_power to 17/255..255/255
+          id(matrix_brightness).set_level(n / 239.0f);
+
+switch:
+  - platform: template
+    name: "Anzeige"
+    lambda: 'return id(brightness).state > 0;'
+    turn_on_action:
+      - number.set:
+          id: brightness
+          value: !lambda 'return id(last_on_level);'
+    turn_off_action:
+      - number.set:
+          id: brightness
+          value: 0
+
+# Button stages (slider values): 0 (off) -> 1 -> 5 -> 20 -> 60 -> 239 -> 0 ...
+# Steps to the next stage above the current slider value, so it also
+# continues sensibly after the slider was moved by hand.
+script:
+  - id: next_stage
+    then:
+      - number.set:
+          id: brightness
+          value: !lambda |-
+            static const int stages[] = {1, 5, 20, 60, 239};
+            int cur = (int) id(brightness).state;
+            for (int s : stages)
+              if (s > cur) return s;
+            return 0;
+
+button:
+  - platform: template
+    name: "Dimmstufe weiter"
+    on_press:
+      - script.execute: next_stage
+
+# The panel button runs the `button_pressed` script, which each device defines:
+# the clock device dismisses a shown image first, the simple device just steps
+# the brightness. Keeping the pin here means the wiring is defined once.
+binary_sensor:
+  - platform: gpio
+    id: panel_button
+    pin:
+      number: ${button_pin}
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    name: "Display Button"
+    filters:
+      - delayed_on: 50ms
+    on_press:
+      - script.execute: button_pressed
+
+time:
+  - platform: sntp
+    id: ntp_time
+    timezone: 'Europe/Berlin'
+
+font:
+  - file: "04B03.ttf"
+    id: b03
+    size: 8

@@ -4,8 +4,9 @@ Project **clock-server**: ESPHome firmware for an IKEA Obegränsad 16×16 LED pa
 
 ## Layout (the repo root is the ESPHome config dir)
 
-- `obegraensad-clock.yaml`: the main device config (node `obegraensad-clock`, IP 192.168.1.100)
-- `obegraensad-simple.yaml`: minimal second device (node `obegraensad-simple`), clock only, no Worker/images; same pins and PWM settings
+- `common.yaml`: the shared base for both devices (board, network/OTA/web stack, panel wiring, brightness stack), pulled in with `packages: base: !include common.yaml`
+- `obegraensad-clock.yaml`: the main device config (node `obegraensad-clock`); on top of the base it polls the Worker and shows images/animations. The device is on DHCP and found via mDNS (`obegraensad-clock.local`); no `use_address`
+- `obegraensad-simple.yaml`: minimal second device (node `obegraensad-simple`), clock only, no Worker/images
 - `images.h`: only the frame-based animations now (`draw_matrix`, `draw_tetris`, `draw_snake`), pulled in via `esphome: includes:`. The static bitmaps moved to the Worker (`GET /img/<id>`); the old C arrays are in git history
 - `components/obegraensad_panel/`: the display driver (`display.py`, `obegraensad_panel.{h,cpp}`)
 - `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`). Own docs in `worker/CLAUDE.md`. Deploy: `cd worker && npx wrangler deploy` (no need to ask; run the tests and commit first); tests: `cd worker && npx vitest run`
