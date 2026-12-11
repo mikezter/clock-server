@@ -24,6 +24,16 @@ substitutions:
 esphome:
   min_version: 2025.11.0
   name_add_mac_suffix: false
+  # The brightness number and the PWM output both set up at HARDWARE priority,
+  # and the output's setup() turns the panel off; depending on the tie order
+  # that can leave it dark after a boot/flash. Run after everything and set the
+  # start brightness explicitly (100%).
+  on_boot:
+    priority: -100
+    then:
+      - number.set:
+          id: brightness
+          value: 239
 
 external_components:
   - source:
@@ -94,7 +104,8 @@ number:
     max_value: 239
     step: 1
     optimistic: true
-    restore_value: true
+    # Always start at initial_value (100%); on_boot applies it after setup.
+    restore_value: false
     initial_value: 239
     on_value:
       - lambda: |-
