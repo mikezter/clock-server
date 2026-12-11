@@ -201,9 +201,12 @@ inline void draw_snake(esphome::display::Display &it, int frame) {
   };
 
   // Snake advances one step every 4 animation ticks (= 4 * FRAME_SCALE frames,
-  // ~400 ms). Sub-tick (0..3) drives the brightness dither.
+  // ~400 ms). The brightness dither is decoupled from the step and runs on the
+  // raw frame counter: 4 frames = ~130 ms (~7.5 Hz), so the tail fades
+  // smoothly instead of blinking at the step rate. 12 frames per step / 4 = 3
+  // dither cycles, so it stays phase-aligned with the head.
   int tick  = frame / FRAME_SCALE;
-  int sub   = tick % 4;          // brightness cycle position
+  int sub   = frame % 4;         // brightness dither position (~130 ms cycle)
   int head  = (tick / 4) % 60;   // snake head position on edge
 
   // For each tail segment, draw it only on the frames where
