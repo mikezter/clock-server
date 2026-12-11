@@ -35,7 +35,7 @@ export const PAGE = `<!doctype html>
   <p class="draw-link"><a href="/draw">🎨 Pixel editor</a></p>
 <script>
   // image index -> label/icon. Matches your ESPHome globals:
-  // 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery 8=matrix 9=tetris
+  // 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery 8=matrix 9=tetris 10=snake
   const IMAGES = [
     { img:3, ico:"❤️", lbl:"Heart" },
     { img:2, ico:"🙂", lbl:"Smiley" },
@@ -45,6 +45,7 @@ export const PAGE = `<!doctype html>
     { img:7, ico:"🔋", lbl:"Battery" },
     { img:8, ico:"🌧️", lbl:"Matrix" },
     { img:9, ico:"🟦", lbl:"Tetris" },
+    { img:10, ico:"🐍", lbl:"Snake" },
   ];
   const TTL = 60; // seconds
   const grid = document.getElementById("grid");
