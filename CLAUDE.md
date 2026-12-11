@@ -11,7 +11,7 @@ Project **clock-server**: ESPHome firmware for an IKEA Obegränsad 16×16 LED pa
 - `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`). Own docs in `worker/CLAUDE.md`. Deploy: `cd worker && npx wrangler deploy` (no need to ask; run the tests and commit first); tests: `cd worker && npx vitest run`
 - `climate/`: Go service `panel-climate` (user systemd unit, linked from here) that reads two SwitchBot meters (living room E0:A3:40:DB:F7:3C = dot 1 bottom left, freezer D7:35:34:35:17:7E = dot 2) via BlueZ D-Bus every 5 min and shows temp/humidity as drawing 12 for 1 min every 15 min, alternating every 15 s, then restores the previous state. Missing value = `--`, value older than 1 h = dot bottom right. A meter connected to the SwitchBot app (sync) stops advertising meanwhile. `systemctl --user reload panel-climate` = show now. Rebuild: `cd climate && go build -o panel-climate .`
 - `secrets.yaml` (gitignored; template in `secrets.yaml.example`), `.esphome/` (build cache), `.device-builder*` (Device Builder state, gitignored)
-- `.env/`: Python venv (uv) with `esphome`. It has absolute paths: after moving the repo, recreate it (`uv venv .env --python 3.11` + `uv pip install esphome==<version>`)
+- `.env/`: Python venv (uv) with `esphome`. It has absolute paths: after moving the repo, recreate it (`uv venv .env --python 3.12` + `uv pip install esphome==<version>`; ESPHome ≥ 2026.11 needs Python ≥ 3.12)
 
 The YAML loads the component from the local path (`external_components: source: {type: local, path: components}`), so driver edits need no push. Don't reintroduce a `github://` source for this device.
 

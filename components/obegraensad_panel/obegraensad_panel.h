@@ -25,6 +25,13 @@ class ObegraensadPanel : public display::DisplayBuffer {
   display::DisplayType get_display_type() override { return display::DisplayType::DISPLAY_TYPE_BINARY; }
   void fill(Color color) override;
 
+  // Fill the shift-register frame directly from a 16x16 bitmap (16 rows,
+  // MSB = leftmost pixel, as served by the Worker at GET /img/<id>), applying
+  // the display rotation and the LED mapping through a precomputed
+  // permutation. Replaces 256 per-pixel draw_pixel_at() calls (each with
+  // clipping, the rotation transform, a virtual dispatch and a watchdog feed).
+  void set_bitmap(const uint16_t *rows);
+
  protected:
   static constexpr int SIZE = 16;
 
@@ -32,6 +39,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   int get_height_internal() override { return SIZE; }
   void draw_absolute_pixel_internal(int x, int y, Color color) override;
   void write_frame_();
+  void build_bitmap_perm_();
 
   InternalGPIOPin *latch_pin_{nullptr};
   InternalGPIOPin *clock_pin_{nullptr};
@@ -43,6 +51,10 @@ class ObegraensadPanel : public display::DisplayBuffer {
 
   // LED with index i lives at frame_[i % 16], bit (i / 16).
   uint16_t frame_[SIZE]{};
+
+  // For each LED index, the source bitmap bit (row * 16 + col) that drives it,
+  // with the display rotation applied. Built once in setup().
+  uint8_t bitmap_perm_[SIZE * SIZE]{};
 };
 
 }  // namespace obegraensad_panel

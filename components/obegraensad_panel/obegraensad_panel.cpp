@@ -44,6 +44,7 @@ void ObegraensadPanel::setup() {
   this->data_ = this->data_pin_->to_isr();
   this->latch_.digital_write(false);
   this->clock_.digital_write(false);
+  this->build_bitmap_perm_();
 }
 
 void ObegraensadPanel::dump_config() {
@@ -63,6 +64,53 @@ void ObegraensadPanel::fill(Color color) {
   uint16_t value = color.is_on() ? 0xFFFF : 0x0000;
   for (auto &word : this->frame_)
     word = value;
+}
+
+// Build the source->LED permutation once. The mapping is a bijection, so a
+// single pass over the 256 source pixels fills it. The rotation transform
+// mirrors DisplayBuffer::draw_pixel_at() exactly (the source pixel is passed
+// as draw_pixel_at(col, row), i.e. x = col, y = row).
+void ObegraensadPanel::build_bitmap_perm_() {
+  for (int py = 0; py < SIZE; py++) {
+    for (int px = 0; px < SIZE; px++) {
+      int x = px, y = py;
+      switch (this->rotation_) {
+        case display::DISPLAY_ROTATION_90_DEGREES: {
+          int t = x;
+          x = y;
+          y = t;
+          x = SIZE - x - 1;
+          break;
+        }
+        case display::DISPLAY_ROTATION_180_DEGREES:
+          x = SIZE - x - 1;
+          y = SIZE - y - 1;
+          break;
+        case display::DISPLAY_ROTATION_270_DEGREES: {
+          int t = x;
+          x = y;
+          y = t;
+          y = SIZE - y - 1;
+          break;
+        }
+        default:
+          break;
+      }
+      this->bitmap_perm_[led_index(x, y)] = (uint8_t) (py * SIZE + px);
+    }
+  }
+}
+
+void HOT ObegraensadPanel::set_bitmap(const uint16_t *rows) {
+  for (int word = 0; word < SIZE; word++) {
+    uint16_t value = 0;
+    for (int bit = 0; bit < 16; bit++) {
+      uint8_t src = this->bitmap_perm_[word + 16 * bit];
+      if (rows[src >> 4] & (uint16_t) (1u << (15 - (src & 15))))
+        value |= (uint16_t) (1u << bit);
+    }
+    this->frame_[word] = value;
+  }
 }
 
 void HOT ObegraensadPanel::draw_absolute_pixel_internal(int x, int y, Color color) {

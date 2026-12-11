@@ -150,8 +150,13 @@ switch:
 # cert pinning against rotating *.workers.dev certs.
 http_request:
   verify_ssl: false
-  timeout: 5s
+  # The whole request blocks the ESP8266 main loop (there is no async path on
+  # this platform), so the timeout is also the worst-case stall of the 100 ms
+  # display update. A stalled Worker must not freeze the panel for seconds.
+  timeout: 500ms
   useragent: obegraensad-clock
+  # Only plain http:// is used; dropping BearSSL saves ~50 KB of flash.
+  esp8266_disable_ssl_support: true
 
 script:
   # Button stages (slider values): 0 (off) -> 1 -> 5 -> 20 -> 60 -> 239 -> 0 ...
@@ -301,6 +306,7 @@ font:
 
 display:
   - platform: obegraensad_panel
+    id: panel
     rotation: 90
     latch_pin: 12
     clock_pin: 04
@@ -325,14 +331,9 @@ display:
           case 9:  draw_tetris(it, frame); break;
           case 10: draw_snake(it, frame);  break;
           default:
-            // bitmap from the Worker (1..7, 12)
-            for (int row = 0; row < 16; row++) {
-              uint16_t word = id(current_rows)[row];
-              for (int col = 0; col < 16; col++) {
-                bool on = word & (1 << (15 - col));
-                it.draw_pixel_at(col, row, on ? Color::WHITE : Color::BLACK);
-              }
-            }
+            // bitmap from the Worker (1..7, 12): fill the shift-register frame
+            // directly via a precomputed permutation (no per-pixel draw_pixel_at)
+            id(panel).set_bitmap(id(current_rows));
             break;
         }
       }
