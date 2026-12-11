@@ -120,7 +120,7 @@ Note: a meter that is connected to the SwitchBot app stops advertising meanwhile
 
 ## The driver
 
-`components/obegraensad_panel` is a native ESPHome `DisplayBuffer` (rewritten Nov 2026, no Adafruit GFX, no `lib_deps`). The frame is 16 × `uint16_t` already in shift-out order; the shift-out writes GPIO registers directly instead of going through Arduino `digitalWrite`. A frame is sent every 100 ms even if unchanged, so a glitched frame is fixed right away. The rewrite was verified on the host to produce bit-identical pin writes to the old driver.
+`components/obegraensad_panel` is a native ESPHome `DisplayBuffer` (rewritten Nov 2026, no Adafruit GFX, no `lib_deps`). The frame is 16 × `uint16_t` already in shift-out order; the shift-out writes GPIO registers directly instead of going through Arduino `digitalWrite`. A frame is sent every 33 ms even if unchanged, so a glitched frame is fixed right away. The rewrite was verified on the host to produce bit-identical pin writes to the old driver.
 
 Possible next step: hardware SPI (mode 0, LSB first, latch after 32 bytes). On the ESP8266 that needs rewiring to clock GPIO14 / data GPIO13; on an ESP32 any pins work.
 

@@ -17,7 +17,9 @@ substitutions:
   button_pin: GPIO13
   brightness_pin: GPIO14
   display_rotation: "90"
-  display_update_interval: 100ms
+  # The animations in images.h are written for a 100 ms frame; their
+  # FRAME_SCALE must be 100 / this value (rounded).
+  display_update_interval: 33ms
 
 esphome:
   min_version: 2025.11.0

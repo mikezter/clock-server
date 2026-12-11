@@ -8,9 +8,13 @@
 
 // ============================================================
 // ANIMATIONS
-// These functions take the frame counter of the display lambda
-// (one frame per update_interval, i.e. every 100 ms) and draw
-// directly onto the display each call.
+// These functions take the frame counter of the display lambda (one frame per
+// update_interval, i.e. every 33 ms; see display_update_interval in
+// common.yaml) and draw directly onto the display each call. They were tuned
+// for a 100 ms frame, so every frame-based timing below is scaled by
+// FRAME_SCALE to keep the same wall-clock speed. If the update interval
+// changes, set FRAME_SCALE = 100 / interval_ms (rounded).
+static constexpr int FRAME_SCALE = 3;
 //
 // The panel is 1 bit per pixel. Faking brightness by lighting a
 // pixel only on some frames does not work at 10 fps: it shows up
@@ -30,8 +34,8 @@
 // The dot pattern is relative to the head, so it moves with the
 // drop and nothing blinks.
 //
-// Each column has its own speed (one row every 1..3 frames,
-// i.e. 100..300 ms) and is re-randomised when it restarts.
+// Each column has its own speed (one row every 3..9 frames,
+// i.e. ~100..300 ms at 33 ms/frame) and is re-randomised when it restarts.
 // ------------------------------------------------------------
 
 // State lives in static locals so it persists across lambda calls.
@@ -39,7 +43,7 @@ inline void draw_matrix(esphome::display::Display &it, int frame) {
   (void) frame;  // per-column tick counters instead, see below
   static int      drop_y[16]    = {-3,-7,-1,-5,-9,-2,-6,-4,-8,-1,-5,-3,-7,-2,-6,-4};
   static int      trail_len[16] = { 5, 7, 4, 6, 8, 5, 7, 4, 6, 8, 5, 6, 7, 4, 8, 5};
-  static uint8_t  speed[16]     = { 1, 2, 3, 2, 1, 3, 2, 1, 2, 3, 1, 2, 3, 1, 2, 2};
+  static uint8_t  speed[16]     = { 3, 6, 9, 6, 3, 9, 6, 3, 6, 9, 3, 6, 9, 3, 6, 6};
   static uint8_t  tick[16]      = {};
   static uint32_t rng           = 0x2545F491;
 
@@ -58,7 +62,7 @@ inline void draw_matrix(esphome::display::Display &it, int frame) {
     if (drop_y[x] - trail_len[x] > 15) {
       drop_y[x]    = -1 - (int) (next() % 10);  // start 1..10 rows above
       trail_len[x] = 4 + (int) (next() % 7);    // trail length 4..10
-      speed[x]     = 1 + (uint8_t) (next() % 3);
+      speed[x]     = (1 + (uint8_t) (next() % 3)) * FRAME_SCALE;  // 3, 6 or 9
     }
   }
 
@@ -81,7 +85,7 @@ inline void draw_matrix(esphome::display::Display &it, int frame) {
 // looks different. No rotation — keeps the code simple and
 // the 16-wide board readable.
 //
-// Piece advance rate: 1 row every 4 frames (every 400 ms).
+// Piece advance rate: 1 row every 4 animation ticks (every 400 ms).
 // A new game starts automatically when the board fills up.
 // ------------------------------------------------------------
 
@@ -110,7 +114,7 @@ inline void draw_tetris(esphome::display::Display &it, int frame) {
   static int      piece_type     = 0;
   static int      piece_x        = 6;
   static int      piece_y        = 0;
-  static int      last_frame     = -1;
+  static int      last_tick      = -1;
   static uint16_t rng            = 0xACE1;
   static bool     need_new_piece = true;
   static int      lock_timer     = 0;
@@ -124,9 +128,10 @@ inline void draw_tetris(esphome::display::Display &it, int frame) {
     lock_timer     = 0;
   }
 
-  // Advance piece downward every 4 frames.
-  bool should_advance = (frame != last_frame) && (frame % 4 == 0);
-  last_frame = frame;
+  // Advance piece downward every 4 animation ticks (= 4 * FRAME_SCALE frames).
+  int tick = frame / FRAME_SCALE;
+  bool should_advance = (tick != last_tick) && (tick % 4 == 0);
+  last_tick = tick;
 
   if (should_advance) {
     // Try to move down.
@@ -195,10 +200,11 @@ inline void draw_snake(esphome::display::Display &it, int frame) {
     14,13,12,11,10, 9, 8, 7, 6, 5, 4, 3, 2, 1           // left
   };
 
-  // Snake advances one step every 4 display frames.
-  // Sub-frame (0..3) drives the brightness PWM cycle.
-  int sub   = frame % 4;          // brightness cycle position
-  int head  = (frame / 4) % 60;  // snake head position on edge
+  // Snake advances one step every 4 animation ticks (= 4 * FRAME_SCALE frames,
+  // ~400 ms). Sub-tick (0..3) drives the brightness dither.
+  int tick  = frame / FRAME_SCALE;
+  int sub   = tick % 4;          // brightness cycle position
+  int head  = (tick / 4) % 60;   // snake head position on edge
 
   // For each tail segment, draw it only on the frames where
   // it should be "on" to achieve the target brightness:

@@ -115,7 +115,7 @@ Decisions:
   |
   | Verify token matches stored secret
   | Update global `image` variable
-  | Display renders on next update cycle (100ms)
+  | Display renders on next update cycle (33ms)
   v
 [Obegränsad panel — shows the image, holds it]
 ```
@@ -186,7 +186,7 @@ Observed on the hardware (both configs use the same settings):
 
 The display update cycle:
 ```
-update() called by ESPHome (every 100ms)
+update() called by ESPHome (every 33ms)
   → do_update_()        — clears the frame, runs the display lambda (pixels set bits directly)
   → write_frame_()      — clock all 256 bits out to shift register, then latch
 ```
