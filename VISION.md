@@ -55,10 +55,12 @@ components/obegraensad_panel/          — shared driver, loaded by both configs
   └── obegraensad_panel.cpp/.h         — DisplayBuffer impl: serpentine LED mapping +
                                          shift-out via ISRInternalGPIOPin
 components/matrix_rain/                — matrix code rain, drawn by the clock device's display lambda
+components/falling_blocks/             — self-playing falling blocks (Tetris), likewise
+components/snake/                      — self-playing Snake, likewise
 
 obegraensad-clock.yaml  (full device)
   ├── matrix_rain (component)          — matrix code rain (id 8); the time crystallises out every 30 s
-  ├── images.h (esphome: includes)     — Tetris and snake (ids 9, 10)
+  ├── falling_blocks, snake (components) — self-playing games (ids 9, 10)
   ├── display lambda                   — clock, animation (ids 8-10), or the bitmap in `current_rows`
   ├── interval 5s → script sync_panel  — GET /state, then GET /img/<id> if a new bitmap is wanted
   ├── binary_sensor (GPIO13)           — back to clock (POST /reset) or step brightness
