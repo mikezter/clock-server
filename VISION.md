@@ -15,7 +15,7 @@ There are two device configs that share the same driver and wiring:
 - **`obegraensad-clock.yaml`** — the full device. The display shows:
   - A live clock (NTP-sourced, pixel font)
   - 7 hand-crafted 16×16 bitmaps (test pattern, smiley, heart, cloud, sun, lightning bolt, battery), served by the Worker at `GET /img/<id>` and no longer compiled into the firmware. An all-white image (id 11) is disabled (WiFi dropped while it was shown, probably from LED current draw — unverified)
-  - 3 frame-based animations (matrix rain, Tetris, border snake)
+  - 3 firmware animations (matrix rain, Tetris, self-playing snake)
   - A custom 16×16 drawing from the Worker (image 12, same `/img/<id>` path)
 
   Which image shows is decided remotely: the device polls a Cloudflare Worker (`GET /state` every 5 s; 0 = clock). The physical button (GPIO13) returns to the clock while an image shows (and tells the Worker via `POST /reset`), otherwise it cycles brightness in five steps. Brightness works as in the simple device: the slider/switch/button stack below (PWM on GPIO14, 300 Hz, calibrated 0..239 slider, stages 0 → 1 → 5 → 20 → 60 → 239). The earlier light entity with gamma and the sun-elevation auto-dimming were dropped when this config was re-derived from the simple one (Nov 2026).

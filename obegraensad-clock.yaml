@@ -4,8 +4,8 @@
 # common.yaml; this file adds the identity, the fallback-AP SSID, the display
 # lambda and the Worker integration. It polls the Worker and shows the image it
 # asks for. Static bitmaps come from the Worker (GET /img/<id>), only the
-# animations live in the firmware: matrix rain (components/matrix_rain) and
-# Tetris/snake (images.h).
+# animations live in the firmware: matrix rain (components/matrix_rain), snake
+# (components/snake) and Tetris (images.h).
 
 substitutions:
   name: obegraensad-clock
@@ -190,6 +190,12 @@ sensor:
     update_interval: 30s
     unit_of_measurement: "B"
 
+# Self-playing Snake (image 10). Plays on its own timer, also while hidden;
+# the display lambda only draws it.
+snake:
+  id: demo_snake
+  update_interval: 700ms
+
 button:
   - platform: template
     name: "Back to Clock"
@@ -218,7 +224,7 @@ display:
         switch (id(image)) {
           case 8:  id(rain).draw(it);         break;
           case 9:  draw_tetris(it, millis()); break;
-          case 10: draw_snake(it, millis());  break;
+          case 10: id(demo_snake).draw(it);   break;
           default:
             // bitmap from the Worker (1..7, 12): fill the shift-register frame
             // directly via a precomputed permutation (no per-pixel draw_pixel_at)

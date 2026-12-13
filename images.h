@@ -1,8 +1,8 @@
 #pragma once
 #include <stdint.h>
 
-// Frame-based animations (Tetris, border snake), drawn by code. The matrix
-// rain has its own component (components/matrix_rain).
+// The Tetris animation, drawn by code. Matrix rain and the snake have their
+// own components (components/matrix_rain, components/snake).
 // The static 16x16 bitmaps (test, smiley, heart, ...) no longer live in the
 // firmware: the Worker serves them at GET /img/<id> (see worker/src/IMAGES.js;
 // the old C arrays are in git history, e.g. `git show HEAD:images.h`).
@@ -13,7 +13,9 @@
 // the display. Timing is wall-clock based: `now` is millis() from the display
 // lambda, so the speed does not depend on update_interval and a stalled main
 // loop (e.g. a blocking HTTP request) makes an animation jump, not slow down.
-// Only the snake's brightness dither is genuinely per frame (see there).
+//
+// The panel is 1 bit per pixel. Faking brightness by lighting a pixel only on
+// some frames reads as flicker at this frame rate; prefer spatial patterns.
 //
 // Usage in ESPHome lambda:
 //   draw_tetris(it, millis());
@@ -129,42 +131,5 @@ inline void draw_tetris(esphome::display::Display &it, uint32_t now) {
     int ny = piece_y + pieces[piece_type][i][1];
     if (ny >= 0 && ny < 16 && nx >= 0 && nx < 16)
       it.draw_pixel_at(nx, ny);
-  }
-}
-
-inline void draw_snake(esphome::display::Display &it, uint32_t now) {
-  static const int8_t edge_x[60] = {
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,15,  // top
-    15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,       // right
-    14,13,12,11,10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,       // bottom
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0           // left
-  };
-  static const int8_t edge_y[60] = {
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   // top
-    1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,15,       // right
-    15,15,15,15,15,15,15,15,15,15,15,15,15,15,15,        // bottom
-    14,13,12,11,10, 9, 8, 7, 6, 5, 4, 3, 2, 1           // left
-  };
-
-  // The snake advances one step every 400 ms. The tail fades by temporal
-  // dithering: segment `dist` is lit on (4 - dist) of every 4 frames. That
-  // must run per frame, not per step (per step it blinks at ~2.5 Hz), so it
-  // has its own frame counter: at 33 ms/frame a 4-frame cycle is ~130 ms
-  // (~7.5 Hz). It depends on the frame rate; at 100 ms/frame it would blink.
-  static uint8_t sub = 0;
-  sub = (sub + 1) % 4;              // brightness dither position
-  int head = (now / 400) % 60;      // snake head position on edge
-
-  // For each tail segment, draw it only on the frames where
-  // it should be "on" to achieve the target brightness:
-  //   dist 0 (head) : always on              (4/4 = 100%)
-  //   dist 1        : on sub 0,1,2           (3/4 =  75%)
-  //   dist 2        : on sub 0,1             (2/4 =  50%)
-  //   dist 3        : on sub 0               (1/4 =  25%)
-  //   dist 4+       : never on               (0/4 =   0%)
-  for (int dist = 0; dist <= 3; dist++) {
-    if (sub >= (4 - dist)) continue;   // skip this pixel this sub-frame
-    int idx = (head - dist + 60) % 60;
-    it.draw_pixel_at(edge_x[idx], edge_y[idx]);
   }
 }
