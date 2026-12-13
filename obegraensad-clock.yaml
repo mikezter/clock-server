@@ -21,7 +21,7 @@ esphome:
 
 wifi:
   ap:
-    ssid: "Obegraensad Fallback Hotspot"
+    ssid: "${name} Fallback Hotspot"
     password: !secret ap_password
 
 globals:
