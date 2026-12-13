@@ -17,8 +17,8 @@ substitutions:
   button_pin: GPIO13
   brightness_pin: GPIO14
   display_rotation: "90"
-  # The animations in images.h are written for a 100 ms frame; their
-  # FRAME_SCALE must be 100 / this value (rounded).
+  # The animations in images.h are timed by millis(), not by frames; only
+  # the snake's tail dither (4-frame cycle) needs a frame rate of ~30 fps.
   display_update_interval: 33ms
 
 esphome:

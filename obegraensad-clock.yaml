@@ -75,7 +75,7 @@ globals:
 http_request:
   verify_ssl: false
   # The whole request blocks the ESP8266 main loop (there is no async path on
-  # this platform), so the timeout is also the worst-case stall of the 100 ms
+  # this platform), so the timeout is also the worst-case stall of the 33 ms
   # display update. A stalled Worker must not freeze the panel for seconds.
   timeout: 500ms
   useragent: obegraensad-clock
@@ -199,9 +199,6 @@ display:
     data_pin: ${data_pin}
     update_interval: ${display_update_interval}
     lambda: |-
-      static int frame = 0;
-      frame++;
-      if (frame > 100000) frame = 0;
       if (!id(showing_image)) {
         auto now = id(ntp_time).now();
         if (now.is_valid()) {
@@ -213,9 +210,9 @@ display:
         }
       } else {
         switch (id(image)) {
-          case 8:  draw_matrix(it, frame); break;
-          case 9:  draw_tetris(it, frame); break;
-          case 10: draw_snake(it, frame);  break;
+          case 8:  draw_matrix(it, millis()); break;
+          case 9:  draw_tetris(it, millis()); break;
+          case 10: draw_snake(it, millis());  break;
           default:
             // bitmap from the Worker (1..7, 12): fill the shift-register frame
             // directly via a precomputed permutation (no per-pixel draw_pixel_at)
