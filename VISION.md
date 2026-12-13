@@ -54,9 +54,11 @@ components/obegraensad_panel/          — shared driver, loaded by both configs
   ├── display.py                         external_components (type: local, path: components)
   └── obegraensad_panel.cpp/.h         — DisplayBuffer impl: serpentine LED mapping +
                                          shift-out via ISRInternalGPIOPin
+components/matrix_rain/                — matrix code rain, drawn by the clock device's display lambda
 
 obegraensad-clock.yaml  (full device)
-  ├── images.h (esphome: includes)     — the three frame-based animations only
+  ├── matrix_rain (component)          — matrix code rain (id 8); the time crystallises out every 30 s
+  ├── images.h (esphome: includes)     — Tetris and snake (ids 9, 10)
   ├── display lambda                   — clock, animation (ids 8-10), or the bitmap in `current_rows`
   ├── interval 5s → script sync_panel  — GET /state, then GET /img/<id> if a new bitmap is wanted
   ├── binary_sensor (GPIO13)           — back to clock (POST /reset) or step brightness

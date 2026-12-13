@@ -1,7 +1,8 @@
 #pragma once
 #include <stdint.h>
 
-// Frame-based animations (matrix rain, Tetris, border snake), drawn by code.
+// Frame-based animations (Tetris, border snake), drawn by code. The matrix
+// rain has its own component (components/matrix_rain).
 // The static 16x16 bitmaps (test, smiley, heart, ...) no longer live in the
 // firmware: the Worker serves them at GET /img/<id> (see worker/src/IMAGES.js;
 // the old C arrays are in git history, e.g. `git show HEAD:images.h`).
@@ -15,7 +16,7 @@
 // Only the snake's brightness dither is genuinely per frame (see there).
 //
 // Usage in ESPHome lambda:
-//   draw_matrix(it, millis());
+//   draw_tetris(it, millis());
 // ============================================================
 
 // True once per `period_ms`. Advances `last` by whole periods, so a period
@@ -27,56 +28,6 @@ inline bool every(uint32_t now, uint32_t &last, uint32_t period_ms) {
   if (elapsed < period_ms) return false;
   last = (elapsed < 2 * period_ms) ? last + period_ms : now;
   return true;
-}
-
-// ------------------------------------------------------------
-// Matrix effect
-//
-// 16 independent columns, each with a falling "head" and a trail
-// behind it. The trail fades out spatially, never over time:
-//   head + 2 pixels behind it = solid
-//   rest of the trail         = every other pixel (dotted)
-// The dot pattern is relative to the head, so it moves with the
-// drop and nothing blinks.
-//
-// Each column has its own speed (one row every 100, 200 or 300 ms)
-// and is re-randomised when it restarts.
-// ------------------------------------------------------------
-
-// State lives in static locals so it persists across lambda calls.
-inline void draw_matrix(esphome::display::Display &it, uint32_t now) {
-  static int      drop_y[16]    = {-3,-7,-1,-5,-9,-2,-6,-4,-8,-1,-5,-3,-7,-2,-6,-4};
-  static int      trail_len[16] = { 5, 7, 4, 6, 8, 5, 7, 4, 6, 8, 5, 6, 7, 4, 8, 5};
-  static uint16_t period[16]    = {100,200,300,200,100,300,200,100,200,300,100,200,300,100,200,200};  // ms per row
-  static uint32_t last[16]      = {};
-  static uint32_t rng           = 0x2545F491;
-
-  auto next = [&]() -> uint32_t {   // xorshift32
-    rng ^= rng << 13;
-    rng ^= rng >> 17;
-    rng ^= rng << 5;
-    return rng;
-  };
-
-  for (int x = 0; x < 16; x++) {
-    if (!every(now, last[x], period[x])) continue;
-    drop_y[x]++;
-    // Once the whole trail has scrolled off the bottom, restart above top.
-    if (drop_y[x] - trail_len[x] > 15) {
-      drop_y[x]    = -1 - (int) (next() % 10);  // start 1..10 rows above
-      trail_len[x] = 4 + (int) (next() % 7);    // trail length 4..10
-      period[x]    = 100 * (1 + (uint16_t) (next() % 3));  // 100, 200 or 300 ms
-    }
-  }
-
-  for (int x = 0; x < 16; x++) {
-    int head = drop_y[x];
-    for (int y = 0; y < 16; y++) {
-      int dist = head - y;              // 0 = head, positive = trail behind
-      if (dist < 0 || dist > trail_len[x]) continue;
-      if (dist <= 2 || dist % 2 == 0) it.draw_pixel_at(x, y);
-    }
-  }
 }
 
 // ------------------------------------------------------------

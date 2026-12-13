@@ -18,7 +18,8 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `obegraensad-clock.yaml` | Main device: clock + whatever the Worker asks for |
 | `obegraensad-simple.yaml` | Minimal second device: clock and dimming only, no network services |
 | `components/obegraensad_panel/` | Native ESPHome display driver for the panel |
-| `images.h` | The firmware animations (matrix rain, Tetris, snake) |
+| `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
+| `images.h` | The other firmware animations (Tetris, snake) |
 | `worker/` | Cloudflare Worker: control page, pixel editor, image library, panel state |
 | `climate/` | Go service that shows SwitchBot temperature/humidity on the panel |
 | `build.sh` | `esphome` wrapper with a shared build cache |
@@ -31,7 +32,7 @@ Image ids, as returned by the Worker's `GET /state`:
 |----|---------|----------|
 | 0 | Clock (NTP, Europe/Berlin) | firmware |
 | 1–7 | Test pattern, smiley, heart, cloud, sun, lightning, battery | Worker (`worker/src/IMAGES.js`) |
-| 8–10 | Matrix rain, Tetris, snake | firmware (`images.h`) |
+| 8–10 | Matrix rain, Tetris, snake | firmware (`components/matrix_rain/`, `images.h`) |
 | 11 | All white: disabled, WiFi dropped while it was shown | — |
 | 12 | Free drawing from the pixel editor | Worker (Durable Object) |
 

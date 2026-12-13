@@ -4,7 +4,8 @@
 # common.yaml; this file adds the identity, the fallback-AP SSID, the display
 # lambda and the Worker integration. It polls the Worker and shows the image it
 # asks for. Static bitmaps come from the Worker (GET /img/<id>), only the
-# frame-based animations (matrix/tetris/snake) live in the firmware (images.h).
+# animations live in the firmware: matrix rain (components/matrix_rain) and
+# Tetris/snake (images.h).
 
 substitutions:
   name: obegraensad-clock
@@ -18,6 +19,11 @@ esphome:
   friendly_name: ${friendly_name}
   includes:
     - images.h
+
+# Matrix code rain (image 8); every 30 s the time crystallises out of it.
+matrix_rain:
+  id: rain
+  time_id: ntp_time
 
 wifi:
   ap:
@@ -210,7 +216,7 @@ display:
         }
       } else {
         switch (id(image)) {
-          case 8:  draw_matrix(it, millis()); break;
+          case 8:  id(rain).draw(it);         break;
           case 9:  draw_tetris(it, millis()); break;
           case 10: draw_snake(it, millis());  break;
           default:
