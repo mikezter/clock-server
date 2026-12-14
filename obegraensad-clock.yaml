@@ -19,6 +19,18 @@ esphome:
   name: ${name}
   friendly_name: ${friendly_name}
 
+# Self-playing Tetris (image 9), one tick (move/rotate/fall a row)
+# per update_interval. Plays on its own timer, also while hidden.
+tetris:
+  id: demo_tetris
+  update_interval: 90ms
+
+# Self-playing Snake (image 10). Plays on its own timer, also while hidden;
+# the display lambda only draws it.
+snake:
+  id: demo_snake
+  update_interval: 700ms
+
 # Matrix code rain (image 8); every 30 s the time crystallises out of it.
 matrix_rain:
   id: rain
@@ -188,18 +200,6 @@ sensor:
     lambda: 'return ESP.getFreeHeap();'
     update_interval: 30s
     unit_of_measurement: "B"
-
-# Self-playing Tetris (image 9), one tick (move/rotate/fall a row)
-# per update_interval. Plays on its own timer, also while hidden.
-tetris:
-  id: demo_tetris
-  update_interval: 50ms
-
-# Self-playing Snake (image 10). Plays on its own timer, also while hidden;
-# the display lambda only draws it.
-snake:
-  id: demo_snake
-  update_interval: 700ms
 
 button:
   - platform: template
