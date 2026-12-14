@@ -51,7 +51,7 @@ The Device Builder is not installed as a service right now; run it against the r
 
 Cloudflare Worker `https://clock-server.mikezter.workers.dev`: `GET /state` → image index (polled every 5 s; 0 = clock, 1..`max_img` = image), `GET /img/<id>` → 16 newline-separated `uint16_t` rows (MSB = leftmost pixel) for ids 1..7 (library bitmaps from `worker/src/IMAGES.js`) and 12 (free drawing; same data as `GET /custom`), 404 otherwise; ids 8..10 are firmware animations and need no fetch, 11 (all white) is disabled. `POST /reset` → clear when dismissed on the panel. The Worker code lives in `worker/` (`cd worker && npx wrangler deploy`); its state lives in a SQLite Durable Object `Panel` (strongly consistent, works on Workers Free), not KV.
 
-The device does one `sync_panel` script every 5 s: `/state` first, then, only if that names a bitmap it does not have yet (or image 12, which can change), `/img/<id>` — in the same script, never inside `on_response`. Until the bitmap arrives, the previous image/clock stays on screen. Only the currently shown bitmap is held in RAM (`current_rows`); a cache of the last ~5 is a planned next step.
+The device does one `sync_panel` script every 5 s: `/state` first, then, only if that names a bitmap it does not have yet (or image 12, which can change), `/img/<id>` — in the same script, never inside `on_response`. A failed `/img` fetch is retried up to twice, 300 ms apart (HTTP timeout 700 ms; at 500 ms about 1 request in 10 failed). Until the bitmap arrives, the previous image/clock stays on screen. Only the currently shown bitmap is held in RAM (`current_rows`); a cache of the last ~5 is a planned next step.
 
 ## Git
 

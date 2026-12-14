@@ -83,6 +83,11 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  # Attempts at the current /img fetch within one sync (first try + retries).
+  - id: fetch_tries
+    type: int
+    restore_value: no
+    initial_value: '0'
 
 # Outbound HTTP client. Plain http:// on purpose: a BearSSL handshake takes
 # 1-2 s on the ESP8266 without yielding, and polling over https every 5 s
@@ -94,7 +99,9 @@ http_request:
   # The whole request blocks the ESP8266 main loop (there is no async path on
   # this platform), so the timeout is also the worst-case stall of the 33 ms
   # display update. A stalled Worker must not freeze the panel for seconds.
-  timeout: 500ms
+  # 500 ms failed about 1 request in 10 (read timeout / connection failed);
+  # sync_panel retries a failed /img fetch instead of raising this further.
+  timeout: 700ms
   useragent: obegraensad-clock
   # Only plain http:// is used; dropping BearSSL saves ~50 KB of flash.
   esp8266_disable_ssl_support: true
@@ -127,8 +134,9 @@ script:
   # One sync every 5 s, strictly sequential (two sessions at once don't fit
   # in the heap, and a request must never be started inside another request's
   # on_response): 1. ask /state what to show, 2. if that is a bitmap we don't
-  # have yet, fetch it from /img/<id>. mode: single skips a tick if the
-  # previous one is still running.
+  # have yet, fetch it from /img/<id>, retrying a failed fetch up to twice
+  # (300 ms apart) instead of waiting for the next tick. mode: single skips a
+  # tick if the previous one is still running.
   - id: sync_panel
     mode: single
     then:
@@ -161,10 +169,17 @@ script:
                       id(showing_image) = true;
                     }
                   }
-      - if:
+      - lambda: 'id(fetch_tries) = 0;'
+      - while:
           condition:
-            lambda: 'return id(need_fetch);'
+            lambda: 'return id(need_fetch) && id(fetch_tries) < 3;'
           then:
+            - lambda: 'id(fetch_tries)++;'
+            - if:
+                condition:
+                  lambda: 'return id(fetch_tries) > 1;'
+                then:
+                  - delay: 300ms
             - http_request.get:
                 url: !lambda 'return "http://clock-server.mikezter.workers.dev/img/" + std::to_string(id(wanted_id));'
                 capture_response: true
