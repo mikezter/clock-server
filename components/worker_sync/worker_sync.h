@@ -121,8 +121,24 @@ class WorkerSync : public Component {
   std::string request_;
   std::string rx_;
   // Set from lwIP callbacks, read in loop()
+  volatile bool connected_{false};
   volatile bool done_{false};
   volatile bool overflow_{false};
+
+  // A client given up on while its connect was still pending. ESPAsyncTCP
+  // hands lwIP the pcb with `this` as callback argument in connect(), but
+  // remembers the pcb only once connected: deleted before that, its
+  // destructor closes nothing, and the SYN-ACK or the connect timeout later
+  // calls into freed memory (that was a Hardware WDT reset, Dec 2026). So it
+  // is parked until lwIP reports back, then deleted in loop().
+  struct Parked {
+    AsyncClient *client{nullptr};
+    volatile bool settled{false};
+  };
+  static constexpr uint8_t MAX_PARKED = 2;
+  Parked parked_[MAX_PARKED];
+  Parked *free_slot_();
+  void reap_();
 };
 
 }  // namespace worker_sync

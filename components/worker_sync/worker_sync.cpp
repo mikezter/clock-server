@@ -118,6 +118,7 @@ bool WorkerSync::start_(Request kind) {
                    "\r\nUser-Agent: " + this->user_agent_ + "\r\nConnection: close\r\n" +
                    (post ? "Content-Length: 0\r\n" : "") + "\r\n";
   this->rx_.clear();
+  this->connected_ = false;
   this->done_ = false;
   this->overflow_ = false;
   this->kind_ = kind;
@@ -131,6 +132,7 @@ bool WorkerSync::start_(Request kind) {
   }
   // These run in lwIP's context: only move bytes and set flags, loop() does the rest.
   this->client_->onConnect([this](void *, AsyncClient *c) {
+    this->connected_ = true;
     // Copy: lwIP keeps no pointer into request_.
     c->add(this->request_.data(), this->request_.size(), TCP_WRITE_FLAG_COPY);
     c->send();
@@ -145,6 +147,9 @@ bool WorkerSync::start_(Request kind) {
   this->client_->onDisconnect([this](void *, AsyncClient *) { this->done_ = true; });
   this->client_->onError([this](void *, AsyncClient *, err_t) { this->done_ = true; });
   if (!this->client_->connect(IPAddress(this->ip_), this->port_)) {
+    // No pcb, or tcp_connect() refused: lwIP will never call back, so the
+    // client may be deleted right away (no parking).
+    this->done_ = true;
     this->finish_(false);
     return false;
   }
@@ -154,14 +159,51 @@ bool WorkerSync::start_(Request kind) {
 void WorkerSync::teardown_() {
   if (this->client_ == nullptr)
     return;
+  AsyncClient *c = this->client_;
+  this->client_ = nullptr;
   // The destructor closes the connection and calls the disconnect handler
   // synchronously: detach everything first.
-  this->client_->onConnect(nullptr);
-  this->client_->onData(nullptr);
-  this->client_->onDisconnect(nullptr);
-  this->client_->onError(nullptr);
-  delete this->client_;  // NOLINT
-  this->client_ = nullptr;
+  c->onData(nullptr);
+  c->onDisconnect(nullptr);
+  if (!this->connected_ && !this->done_) {
+    // Connect still pending: lwIP holds a pointer to c, deleting it now
+    // would leave lwIP calling into freed memory. Park it until lwIP
+    // reports back (start_() makes sure a slot is free).
+    Parked *p = this->free_slot_();
+    if (p != nullptr) {
+      p->client = c;
+      p->settled = false;
+      c->onConnect([p](void *, AsyncClient *) { p->settled = true; });
+      c->onError([p](void *, AsyncClient *, err_t) { p->settled = true; });
+      ESP_LOGW(TAG, "Connect still pending, parking the client");
+      return;
+    }
+    ESP_LOGE(TAG, "No slot to park a pending client, leaking it");
+    return;  // a leak beats a use-after-free
+  }
+  c->onConnect(nullptr);
+  c->onError(nullptr);
+  delete c;  // NOLINT
+}
+
+WorkerSync::Parked *WorkerSync::free_slot_() {
+  for (auto &p : this->parked_)
+    if (p.client == nullptr)
+      return &p;
+  return nullptr;
+}
+
+void WorkerSync::reap_() {
+  for (auto &p : this->parked_) {
+    if (p.client == nullptr || !p.settled)
+      continue;
+    // Connected (the destructor closes it) or failed (lwIP freed the pcb).
+    p.client->onConnect(nullptr);
+    p.client->onError(nullptr);
+    delete p.client;  // NOLINT
+    p.client = nullptr;
+    ESP_LOGD(TAG, "Parked client released");
+  }
 }
 
 void WorkerSync::finish_(bool ok) {
@@ -268,6 +310,7 @@ void WorkerSync::on_image_(const std::string &body) {
 
 void WorkerSync::loop() {
   const uint32_t now = millis();
+  this->reap_();
   if (this->client_ != nullptr) {
     const bool timed_out = now - this->started_ > this->timeout_;
     // Close as soon as the response is complete; don't wait for the server.
@@ -282,6 +325,9 @@ void WorkerSync::loop() {
     this->resolve_();  // keeps using the old address until the new one is there
   }
   if (!this->have_ip_)
+    return;
+  // A request that times out while connecting gets parked: keep a slot free.
+  if (this->free_slot_() == nullptr)
     return;
   if (this->reset_pending_) {
     this->start_(Request::RESET);
