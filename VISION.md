@@ -67,9 +67,10 @@ obegraensad-clock.yaml  (full device)
   ├── matrix_rain (component)          — matrix code rain (id 8); the time crystallises out every 30 s
   ├── tetris, snake (components)       — self-playing games (ids 9, 10)
   ├── life, maze, cube (components)    — ids 13, 14, 15
-  ├── display lambda                   — clock, animation (ids 8-10, 13-15), or the bitmap in `current_rows`;
+  ├── display lambda                   — clock, animation (ids 8-10, 13-15), or the Worker bitmap;
   │                                      set_scene() starts a transition on every change
-  ├── interval 5s → script sync_panel  — GET /state, then GET /img/<id> if a new bitmap is wanted
+  ├── worker_sync (component)          — every 5 s GET /state, then GET /img/<id> if a new bitmap is
+  │                                      wanted; POST /reset on dismiss; non-blocking (ESPAsyncTCP)
   ├── binary_sensor (GPIO13)           — back to clock (POST /reset) or step brightness
   ├── button "Back to Clock"           — same as the button while an image shows
   ├── output (GPIO14) + number/switch  — esp8266_pwm, 300 Hz, calibrated slider (as in the simple device)
@@ -86,7 +87,7 @@ obegraensad-simple.yaml  (clock only)
 
 The configs load the component from the local path, so driver edits need no push to a remote repo.
 
-**Remote image source (full device only):** a Cloudflare Worker (`clock-server.mikezter.workers.dev`, code in a separate repo) holds the current image index in a SQLite Durable Object. The device polls it over plain HTTP (a BearSSL handshake every 5 s tripped the ESP8266 Soft WDT); requests run strictly one after another, since two TLS sessions don't fit in the heap. This is a polling stand-in for the MQTT target below, not a replacement decision.
+**Remote image source (full device only):** a Cloudflare Worker (`clock-server.mikezter.workers.dev`, code in a separate repo) holds the current image index in a SQLite Durable Object. The device polls it over plain HTTP (a BearSSL handshake every 5 s tripped the ESP8266 Soft WDT); requests run strictly one after another and never block the main loop (`components/worker_sync`, ESPAsyncTCP; ESPHome's `http_request` blocked it on every poll). This is a polling stand-in for the MQTT target below, not a replacement decision.
 
 **Dependencies:** none beyond ESPHome core. The component has no `lib_deps` (Adafruit GFX/BusIO were removed); it drives the pins through ESPHome's own `ISRInternalGPIOPin`. ESPAsyncTCP comes in via `web_server`, not via the driver.
 

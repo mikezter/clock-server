@@ -27,12 +27,11 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 - Optional `TOKEN` secret gates `/set` via an `X-Token` header (currently unused).
 
 ## Device side (ESPHome, repo root)
-- File: `../obegraensad-clock.yaml` (script `sync_panel`, every 5 s). Firmware docs: `../CLAUDE.md`.
-- It does `http_request.get` on `/state` (see `../CLAUDE.md` for the constraints), and only if
-  the id is a bitmap it does not have yet (or 12), a second `GET /img/<id>` in the same script,
-  never inside `on_response`.
-- Correct syntax for this ESPHome version: `response->status_code` (NOT `response_code`),
-  and `body` is in scope as a std::string.
+- Component `../components/worker_sync` (`worker_sync:` in `../obegraensad-clock.yaml`), non-blocking
+  over ESPAsyncTCP, plain HTTP. Firmware docs: `../CLAUDE.md`.
+- Every 5 s `GET /state`, and only if the id is a bitmap it does not have yet (or a new revision
+  of 12) `GET /img/<id>`; `POST /reset` when dismissed on the panel. It parses the raw HTTP
+  response itself (Content-Length or chunked), so keep responses small and plain.
 - Image indices: 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery (bitmaps
   from the Worker), 8=matrix 9=tetris 10=snake 13=life 14=maze 15=cube (animations in the
   firmware), 11=all white (disabled), 12=free drawing. The physical button dismisses a shown image (POST /reset) or

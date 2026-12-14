@@ -133,7 +133,7 @@ Possible next step: hardware SPI (mode 0, LSB first, latch after 32 bytes). On t
 
 ## Known limitations
 
-- **ESP8266 heap:** only one HTTP request at a time, never one started inside another's `on_response` (crashed the device).
+- **Never block the main loop:** the Worker sync is the non-blocking `components/worker_sync` (ESPAsyncTCP), not ESPHome's `http_request`, which waits inside the main loop and froze the animations on every poll. One HTTP request at a time (heap).
 - **Flicker at partial brightness:** 300 Hz PWM is the best found (1 kHz and 5 kHz were worse); some remains.
 - **No auth yet:** `/set` can be gated by an optional `TOKEN` secret (`X-Token` header), currently unused.
 - **Polling, not push:** up to 5 s delay. MQTT remains an option for push and many panels; see `VISION.md`.
