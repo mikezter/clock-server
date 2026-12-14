@@ -2,8 +2,8 @@
 #
 # The shared base (board, network/OTA/web stack, panel wiring, brightness) is in
 # common.yaml; this file adds the identity, the fallback-AP SSID, the display
-# lambda and the Worker integration. It polls the Worker and shows the image it
-# asks for. Static bitmaps come from the Worker (GET /img/<id>), only the
+# lambda and the Worker integration. It polls the Worker (non-blocking, see
+# worker_sync below) and shows the image it asks for. Static bitmaps come from the Worker (GET /img/<id>), only the
 # animations live in the firmware, each as its own component: matrix rain (8),
 # Tetris (9), Snake (10), Life (13), maze (14) and cube (15), see components/.
 
@@ -57,71 +57,24 @@ wifi:
     ssid: "${name} Fallback"
     password: !secret ap_password
 
-globals:
-  # What the panel shows. 0 = clock, 1..7 and 12 = bitmap from the Worker,
-  # 8..10 and 13..15 = animation in the firmware (11 = all white, disabled:
-  # WiFi dropped).
-  - id: image
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: showing_image
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  - id: max_img
-    type: int
-    restore_value: no
-    initial_value: '15'
-  # Bitmap currently shown (16 rows, MSB = leftmost pixel), and which image id it is.
-  - id: current_rows
-    type: uint16_t[16]
-    restore_value: no
-    initial_value: '{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}'
-  - id: loaded_id
-    type: int
-    restore_value: no
-    initial_value: '0'
-  # Set by the /state poll: bitmap `wanted_id` still has to be fetched.
-  - id: wanted_id
-    type: int
-    restore_value: no
-    initial_value: '0'
-  # Revision of the free drawing (/state sends "12 <rev>"); refetch image 12 only when it changes.
-  - id: wanted_rev
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: loaded_rev
-    type: int
-    restore_value: no
-    initial_value: '-1'
-  - id: need_fetch
-    type: bool
-    restore_value: no
-    initial_value: 'false'
-  # Attempts at the current /img fetch within one sync (first try + retries).
-  - id: fetch_tries
-    type: int
-    restore_value: no
-    initial_value: '0'
-
-# Outbound HTTP client. Plain http:// on purpose: a BearSSL handshake takes
-# 1-2 s on the ESP8266 without yielding, and polling over https every 5 s
-# tripped the Soft WDT in br_ssl_hs_client_run. workers.dev answers plain HTTP
-# without a redirect. Should an https URL come back, verify_ssl:false skips
-# cert pinning against rotating *.workers.dev certs.
-http_request:
-  verify_ssl: false
-  # The whole request blocks the ESP8266 main loop (there is no async path on
-  # this platform), so the timeout is also the worst-case stall of the 33 ms
-  # display update. A stalled Worker must not freeze the panel for seconds.
-  # 500 ms failed about 1 request in 10 (read timeout / connection failed);
-  # sync_panel retries a failed /img fetch instead of raising this further.
-  timeout: 700ms
-  useragent: obegraensad-clock
-  # Only plain http:// is used; dropping BearSSL saves ~50 KB of flash.
-  esp8266_disable_ssl_support: true
+# Talks to the Cloudflare Worker without ever blocking the main loop
+# (components/worker_sync): every poll_interval GET /state, then GET
+# /img/<id> if that names a bitmap it does not have yet (retried twice), and
+# POST /reset when the panel button or "Back to Clock" dismisses an image.
+# It replaced http_request, which waited inside the main loop (100+ ms per
+# poll, over a second on a timeout; the animations froze meanwhile). Plain
+# http:// on purpose: no TLS on the ESP8266 (a BearSSL handshake took 1-2 s
+# without yielding and tripped the Soft WDT); workers.dev answers plain HTTP.
+worker_sync:
+  id: worker
+  host: clock-server.mikezter.workers.dev
+  user_agent: obegraensad-clock
+  poll_interval: 5s
+  # 0 = clock, 1..7 and 12 = bitmap from the Worker, the ids below =
+  # animations in the firmware, 11 = all white (disabled: WiFi dropped).
+  max_image: 15
+  animations: [8, 9, 10, 13, 14, 15]
+  disabled: [11]
 
 script:
   # While an image is shown the panel button dismisses it, otherwise it steps
@@ -130,101 +83,11 @@ script:
     then:
       - if:
           condition:
-            lambda: 'return id(showing_image);'
+            lambda: 'return id(worker).showing();'
           then:
-            - script.execute: return_to_clock
+            - lambda: 'id(worker).dismiss();'
           else:
             - script.execute: next_stage
-
-  # POST first, then reset locally: otherwise a poll in between can still
-  # see the old image on the Worker and lock it again.
-  - id: return_to_clock
-    then:
-      - http_request.post:
-          url: "http://clock-server.mikezter.workers.dev/reset"
-      - lambda: |-
-          id(showing_image) = false;
-          id(image) = 0;
-          id(wanted_id) = 0;
-          id(need_fetch) = false;
-
-  # One sync every 5 s, strictly sequential (two sessions at once don't fit
-  # in the heap, and a request must never be started inside another request's
-  # on_response): 1. ask /state what to show, 2. if that is a bitmap we don't
-  # have yet, fetch it from /img/<id>, retrying a failed fetch up to twice
-  # (300 ms apart) instead of waiting for the next tick. mode: single skips a
-  # tick if the previous one is still running.
-  - id: sync_panel
-    mode: single
-    then:
-      - http_request.get:
-          url: "http://clock-server.mikezter.workers.dev/state"
-          capture_response: true
-          on_response:
-            then:
-              - lambda: |-
-                  if (response->status_code != 200) return;   // keep whatever is on screen
-                  int v = 0, rev = 0;
-                  sscanf(body.c_str(), "%d %d", &v, &rev);   // "12 7" = drawing, revision 7
-                  if (v == 0) {
-                    id(showing_image) = false;
-                    id(image) = 0;
-                    id(need_fetch) = false;
-                  } else if (((v >= 8 && v <= 10) || v >= 13) && v <= id(max_img)) {
-                    // firmware animation: nothing to fetch
-                    id(wanted_id) = v;
-                    id(image) = v;
-                    id(showing_image) = true;
-                    id(need_fetch) = false;
-                  } else if (v >= 1 && v <= 12 && v != 11) {
-                    // bitmap: library images never change; the drawing (12) changes with its revision
-                    id(wanted_id) = v;
-                    id(wanted_rev) = rev;
-                    id(need_fetch) = (v != id(loaded_id)) || (v == 12 && rev != id(loaded_rev));
-                    if (!id(need_fetch)) {
-                      id(image) = v;
-                      id(showing_image) = true;
-                    }
-                  }
-      - lambda: 'id(fetch_tries) = 0;'
-      - while:
-          condition:
-            lambda: 'return id(need_fetch) && id(fetch_tries) < 3;'
-          then:
-            - lambda: 'id(fetch_tries)++;'
-            - if:
-                condition:
-                  lambda: 'return id(fetch_tries) > 1;'
-                then:
-                  - delay: 300ms
-            - http_request.get:
-                url: !lambda 'return "http://clock-server.mikezter.workers.dev/img/" + std::to_string(id(wanted_id));'
-                capture_response: true
-                on_response:
-                  then:
-                    - lambda: |-
-                        if (response->status_code != 200) return;   // retry on the next poll
-                        uint16_t rows[16];
-                        int row = 0;
-                        size_t pos = 0;
-                        while (row < 16 && pos < body.size()) {
-                          rows[row++] = (uint16_t) atoi(body.c_str() + pos);
-                          size_t end = body.find('\n', pos);
-                          if (end == std::string::npos) break;
-                          pos = end + 1;
-                        }
-                        if (row != 16) return;                       // incomplete: keep the old image
-                        for (int i = 0; i < 16; i++) id(current_rows)[i] = rows[i];
-                        id(loaded_id) = id(wanted_id);
-                        id(loaded_rev) = id(wanted_rev);
-                        id(image) = id(wanted_id);
-                        id(showing_image) = true;
-                        id(need_fetch) = false;
-
-interval:
-  - interval: 5s
-    then:
-      - script.execute: sync_panel
 
 sensor:
   - platform: template
@@ -244,7 +107,7 @@ button:
   - platform: template
     name: "Back to Clock"
     on_press:
-      - script.execute: return_to_clock
+      - lambda: 'id(worker).dismiss();'
 
 display:
   - platform: obegraensad_panel
@@ -261,7 +124,7 @@ display:
     # or brightness dip, at random).
     lambda: |-
       auto &canvas = id(panel).canvas();
-      if (!id(showing_image)) {
+      if (!id(worker).showing()) {
         auto now = id(ntp_time).now();
         if (now.is_valid()) {
           it.strftime(4, 0, id(b03), "%H", now);
@@ -271,7 +134,7 @@ display:
           it.print(4, 8, id(b03), "--");
         }
       } else {
-        switch (id(image)) {
+        switch (id(worker).image()) {
           case 8:  id(rain).render(canvas);         break;
           case 9:  id(demo_tetris).render(canvas);  break;
           case 10: id(demo_snake).render(canvas);   break;
@@ -280,12 +143,9 @@ display:
           case 15: id(demo_cube).render(canvas);    break;
           default:
             // bitmap from the Worker (1..7, 12)
-            id(panel).set_bitmap(id(current_rows));
+            id(panel).set_bitmap(id(worker).rows());
             break;
         }
       }
       // 0 = clock; the drawing (12) counts as a new scene with each revision.
-      uint32_t scene = !id(showing_image) ? 0
-                     : id(image) == 12 ? 12u + ((uint32_t) id(loaded_rev) << 8)
-                     : (uint32_t) id(image);
-      id(panel).set_scene(scene);
+      id(panel).set_scene(id(worker).scene());
