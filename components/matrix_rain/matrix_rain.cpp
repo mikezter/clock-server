@@ -4,6 +4,7 @@
 
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
+#include "esphome/components/obegraensad_panel/digits.h"
 
 namespace esphome {
 namespace matrix_rain {
@@ -28,24 +29,12 @@ static constexpr uint32_t STORM = 420;
 static constexpr uint32_t CYCLE_MS = 30000;
 static constexpr uint32_t REVEAL_FROM = 12000;
 static constexpr uint32_t REVEAL_TO = 22000;
-// Where the digits go: HH on rows 2..6, MM on rows 9..13, columns 4..6 and 9..11.
-// Within those rows, columns 3..12 are the plate that drops wipe dark.
-static constexpr int DIGIT_X[2] = {4, 9};
-static constexpr int DIGIT_Y[2] = {2, 9};
-
-// 3x5 digits, one row per entry, bit 2 = leftmost pixel.
-static const uint8_t DIGITS[10][5] = {
-    {7, 5, 5, 5, 7},  // 0
-    {2, 6, 2, 2, 7},  // 1
-    {7, 1, 7, 4, 7},  // 2
-    {7, 1, 7, 1, 7},  // 3
-    {5, 5, 7, 1, 1},  // 4
-    {7, 4, 7, 1, 7},  // 5
-    {7, 4, 7, 5, 7},  // 6
-    {7, 1, 1, 1, 1},  // 7
-    {7, 5, 7, 5, 7},  // 8
-    {7, 5, 7, 1, 7},  // 9
-};
+// The digits (components/obegraensad_panel/digits.h): HH on rows 2..6, MM on
+// rows 9..13, columns 4..6 and 9..11. Within those rows, columns 3..12 are
+// the plate that drops wipe dark.
+using obegraensad_panel::DIGITS_3X5;
+static constexpr const int *DIGIT_X = obegraensad_panel::TIME_DIGIT_X;
+static constexpr const int *DIGIT_Y = obegraensad_panel::TIME_DIGIT_Y;
 
 // True once per `period` ms. Advances `last` by whole periods, so a period
 // that is not a multiple of the frame time keeps its average rate; after a
@@ -191,7 +180,7 @@ void MatrixRain::update_reveal_(uint32_t now) {
         for (int i = 0; i < 4; i++)
           for (int row = 0; row < 5; row++)
             for (int col = 0; col < 3; col++)
-              if (DIGITS[digits[i]][row] & (4 >> col))
+              if (DIGITS_3X5[digits[i]][row] & (4 >> col))
                 this->mask_[DIGIT_Y[i / 2] + row] |= 1 << (DIGIT_X[i % 2] + col);
         // The plate: both digits of a row, the gap between them and one
         // column on either side (columns 3..12).

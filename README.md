@@ -17,10 +17,14 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 |------|------|
 | `obegraensad-clock.yaml` | Main device: clock + whatever the Worker asks for |
 | `obegraensad-simple.yaml` | Minimal second device: clock and dimming only, no network services |
-| `components/obegraensad_panel/` | Native ESPHome display driver for the panel |
+| `components/obegraensad_panel/` | Native ESPHome display driver for the panel: logical canvas, rotation, scene transitions (dissolve, wipe, fall, brightness dip), brightness |
 | `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
-| `components/snake/` | Self-playing Snake: eats food, grows, restarts when it is boxed in |
+| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board |
 | `components/tetris/` | Self-playing Tetris with all seven tetrominoes |
+| `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
+| `components/maze/` | A maze carves itself, gets flooded from the entrance and solved |
+| `components/cube/` | Rotating wireframe cube with hidden edges removed |
+| `sim/` | Host simulator: runs the animations on the PC, terminal/GIF output (`sim/README.md`) |
 | `worker/` | Cloudflare Worker: control page, pixel editor, image library, panel state |
 | `climate/` | Go service that shows SwitchBot temperature/humidity on the panel |
 | `build.sh` | `esphome` wrapper with a shared build cache |
@@ -36,6 +40,7 @@ Image ids, as returned by the Worker's `GET /state`:
 | 8–10 | Matrix rain, Tetris, snake | firmware (`components/matrix_rain/`, `tetris/`, `snake/`) |
 | 11 | All white: disabled, WiFi dropped while it was shown | — |
 | 12 | Free drawing from the pixel editor | Worker (Durable Object) |
+| 13–15 | Game of Life, maze, cube | firmware (`components/life/`, `maze/`, `cube/`) |
 
 Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; image 12 is refetched when its revision changes.
 
@@ -93,7 +98,7 @@ display:
 
 `worker/` is the Cloudflare Worker `clock-server` (runs on Workers Free):
 
-- `GET /`: control page (buttons for the library images, matrix, Tetris and back to clock; images show for 60 s)
+- `GET /`: control page (buttons for the library images, the animations and back to clock; images show for 60 s)
 - `GET /draw`: 16×16 pixel editor with the panel's real aspect ratio
 - `POST /set` `{img, ttl}`, `POST /reset`, `GET /state`, `GET /img/<id>`, `GET|POST /custom`
 

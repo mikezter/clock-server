@@ -51,7 +51,7 @@ during a brightness-dip transition.
   `--stream S` writes a frame stream instead of 16 rows.
 - `view.py`: `--term` (live, half-block characters), `--gif`, `--sheet`;
   `--start`/`--end` cut, `--speed` changes the playback rate.
-- `golden.sh`: hashes 60 s of each animation (seed 1, 12:34) against
+- `golden.sh`: hashes 60 s of each animation (seed 1, 12:34; list in the script) against
   `golden.txt`. A refactoring that should not change the picture must keep the
   hashes; after an intended change run `sim/golden.sh --update` and commit.
 

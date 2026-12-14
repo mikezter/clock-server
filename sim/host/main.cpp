@@ -18,7 +18,7 @@
 // like the device). During a DIP the frame line ends in "@<0..255>", the
 // brightness factor.
 //
-// SPEC is NAME:SECONDS, where NAME is an animation (rain, tetris, snake),
+// SPEC is NAME:SECONDS, where NAME is an animation (rain, tetris, snake, ...),
 // "blank", or file=PATH: a 16x16 bitmap as 16 integers (decimal or 0x hex,
 // one per row, MSB = leftmost pixel), exactly what GET /img/<id> serves.
 
@@ -31,7 +31,10 @@
 #include "esphome/components/obegraensad_panel/canvas.h"
 #include "esphome/components/obegraensad_panel/transition.h"
 #include "esphome/components/time/real_time_clock.h"
+#include "cube/cube.h"
+#include "life/life.h"
 #include "matrix_rain/matrix_rain.h"
+#include "maze/maze.h"
 #include "snake/snake.h"
 #include "tetris/tetris.h"
 
@@ -58,9 +61,11 @@ namespace {
 
 struct Anim {
   const char *name;
+  bool used;  // appears in a scene: only these are set up and updated
   esphome::Component *component;
   esphome::PollingComponent *polling;  // nullptr: drawn per frame only
   void (*render)(Canvas &);
+  uint32_t interval;  // default update interval (ms), as in obegraensad-clock.yaml
   uint32_t next_update;
 };
 
@@ -68,14 +73,19 @@ esphome::time::RealTimeClock g_clock;
 esphome::matrix_rain::MatrixRain g_rain;
 esphome::tetris::Tetris g_tetris;
 esphome::snake::SnakeGame g_snake;
+esphome::life::Life g_life;
+esphome::maze::Maze g_maze;
+esphome::cube::Cube g_cube;
 
-// Defaults as in obegraensad-clock.yaml; override with --interval NAME=MS.
+// Intervals as in obegraensad-clock.yaml; override with --interval NAME=MS.
 std::vector<Anim> g_anims = {
-    {"rain", &g_rain, nullptr, [](Canvas &c) { g_rain.render(c); }, 0},
-    {"tetris", &g_tetris, &g_tetris, [](Canvas &c) { g_tetris.render(c); }, 0},
-    {"snake", &g_snake, &g_snake, [](Canvas &c) { g_snake.render(c); }, 0},
+    {"rain", false, &g_rain, nullptr, [](Canvas &c) { g_rain.render(c); }, 0, 0},
+    {"tetris", false, &g_tetris, &g_tetris, [](Canvas &c) { g_tetris.render(c); }, 90, 0},
+    {"snake", false, &g_snake, &g_snake, [](Canvas &c) { g_snake.render(c); }, 300, 0},
+    {"life", false, &g_life, &g_life, [](Canvas &c) { g_life.render(c); }, 150, 0},
+    {"maze", false, &g_maze, &g_maze, [](Canvas &c) { g_maze.render(c); }, 60, 0},
+    {"cube", false, &g_cube, nullptr, [](Canvas &c) { g_cube.render(c); }, 0, 0},
 };
-const uint32_t DEFAULT_INTERVALS[] = {0, 90, 300};
 
 struct Scene {
   int anim;  // index into g_anims, -1 = static bitmap
@@ -126,7 +136,8 @@ Scene parse_scene(const std::string &spec) {
   } else {
     s.anim = find_anim(name);
     if (s.anim < 0)
-      die("unknown animation %s (rain, tetris, snake, blank, file=PATH)", name.c_str());
+      die("unknown animation %s (see g_anims in sim/host/main.cpp; blank, file=PATH)", name.c_str());
+    g_anims[s.anim].used = true;
   }
   return s;
 }
@@ -147,9 +158,9 @@ int main(int argc, char **argv) {
   bool transitions = true;
   int forced_kind = -1;
   int32_t start = parse_time("12:34:00");
-  for (size_t i = 0; i < g_anims.size(); i++)
-    if (g_anims[i].polling != nullptr)
-      g_anims[i].polling->set_update_interval(DEFAULT_INTERVALS[i]);
+  for (auto &a : g_anims)
+    if (a.polling != nullptr)
+      a.polling->set_update_interval(a.interval);
 
   for (int i = 1; i < argc; i++) {
     std::string a = argv[i];
@@ -183,7 +194,7 @@ int main(int argc, char **argv) {
       size_t eq = v.find('=');
       int idx = eq == std::string::npos ? -1 : find_anim(v.substr(0, eq));
       if (idx < 0 || g_anims[idx].polling == nullptr)
-        die("--interval needs NAME=MS for tetris or snake, got %s", v.c_str());
+        die("--interval needs NAME=MS for a polling animation, got %s", v.c_str());
       g_anims[idx].polling->set_update_interval((uint32_t) atoi(v.c_str() + eq + 1));
     } else {
       die("unknown argument %s", a.c_str());
@@ -197,7 +208,13 @@ int main(int argc, char **argv) {
   esphome::g_rng = seed != 0 ? seed : 1;
   g_clock.set_start(start);
   g_rain.set_time(&g_clock);
+  g_life.set_time(&g_clock);
+  // Only the animations that are shown get set up and updated. They share
+  // random_uint32(), so this keeps an animation's output independent of
+  // which other animations exist (sim/golden.sh relies on that).
   for (auto &a : g_anims) {
+    if (!a.used)
+      continue;
     a.component->setup();
     if (a.polling != nullptr)
       a.next_update = a.polling->get_update_interval();
@@ -214,7 +231,7 @@ int main(int argc, char **argv) {
     for (uint32_t t = scene_start; t < scene_start + scene.ms; t++) {
       esphome::g_now = t;
       for (auto &a : g_anims) {
-        if (a.polling == nullptr || t < a.next_update)
+        if (!a.used || a.polling == nullptr || t < a.next_update)
           continue;
         a.polling->update();
         a.next_update += a.polling->get_update_interval();

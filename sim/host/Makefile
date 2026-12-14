@@ -2,7 +2,7 @@
 # A new animation: add its directory to ANIMS and register it in main.cpp.
 
 ROOT     := ../..
-ANIMS    := matrix_rain tetris snake
+ANIMS    := matrix_rain tetris snake life maze cube
 # The panel's transition code is shared with the device; the rest of the
 # panel component needs ESPHome and is not built here.
 SRCS     := main.cpp $(ROOT)/components/obegraensad_panel/transition.cpp \

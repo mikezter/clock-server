@@ -4,9 +4,8 @@
 # common.yaml; this file adds the identity, the fallback-AP SSID, the display
 # lambda and the Worker integration. It polls the Worker and shows the image it
 # asks for. Static bitmaps come from the Worker (GET /img/<id>), only the
-# animations live in the firmware, each as its own component: matrix rain
-# (components/matrix_rain), Tetris (components/tetris) and
-# snake (components/snake).
+# animations live in the firmware, each as its own component: matrix rain (8),
+# Tetris (9), Snake (10), Life (13), maze (14) and cube (15), see components/.
 
 substitutions:
   name: obegraensad-clock
@@ -36,6 +35,23 @@ matrix_rain:
   id: rain
   time_id: ntp_time
 
+# Conway's Game of Life (image 13), one generation per update_interval;
+# every new minute the time seeds the board and decays into life.
+life:
+  id: game_of_life
+  time_id: ntp_time
+  update_interval: 150ms
+
+# Maze (image 14): carves itself, gets flooded and solved, one step per
+# update_interval.
+maze:
+  id: demo_maze
+  update_interval: 60ms
+
+# Rotating wireframe cube (image 15), timed by the clock.
+cube:
+  id: demo_cube
+
 wifi:
   ap:
     ssid: "${name} Fallback"
@@ -43,7 +59,8 @@ wifi:
 
 globals:
   # What the panel shows. 0 = clock, 1..7 and 12 = bitmap from the Worker,
-  # 8..10 = animation in the firmware (11 = all white, disabled: WiFi dropped).
+  # 8..10 and 13..15 = animation in the firmware (11 = all white, disabled:
+  # WiFi dropped).
   - id: image
     type: int
     restore_value: no
@@ -55,7 +72,7 @@ globals:
   - id: max_img
     type: int
     restore_value: no
-    initial_value: '12'
+    initial_value: '15'
   # Bitmap currently shown (16 rows, MSB = leftmost pixel), and which image id it is.
   - id: current_rows
     type: uint16_t[16]
@@ -153,13 +170,13 @@ script:
                     id(showing_image) = false;
                     id(image) = 0;
                     id(need_fetch) = false;
-                  } else if (v >= 8 && v <= 10 && v <= id(max_img)) {
+                  } else if (((v >= 8 && v <= 10) || v >= 13) && v <= id(max_img)) {
                     // firmware animation: nothing to fetch
                     id(wanted_id) = v;
                     id(image) = v;
                     id(showing_image) = true;
                     id(need_fetch) = false;
-                  } else if (v >= 1 && v <= id(max_img) && v != 11) {
+                  } else if (v >= 1 && v <= 12 && v != 11) {
                     // bitmap: library images never change; the drawing (12) changes with its revision
                     id(wanted_id) = v;
                     id(wanted_rev) = rev;
@@ -258,6 +275,9 @@ display:
           case 8:  id(rain).render(canvas);         break;
           case 9:  id(demo_tetris).render(canvas);  break;
           case 10: id(demo_snake).render(canvas);   break;
+          case 13: id(game_of_life).render(canvas); break;
+          case 14: id(demo_maze).render(canvas);    break;
+          case 15: id(demo_cube).render(canvas);    break;
           default:
             // bitmap from the Worker (1..7, 12)
             id(panel).set_bitmap(id(current_rows));

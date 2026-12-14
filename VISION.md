@@ -15,7 +15,7 @@ There are two device configs that share the same driver and wiring:
 - **`obegraensad-clock.yaml`** — the full device. The display shows:
   - A live clock (NTP-sourced, pixel font)
   - 7 hand-crafted 16×16 bitmaps (test pattern, smiley, heart, cloud, sun, lightning bolt, battery), served by the Worker at `GET /img/<id>` and no longer compiled into the firmware. An all-white image (id 11) is disabled (WiFi dropped while it was shown, probably from LED current draw — unverified)
-  - 3 firmware animations (matrix rain, Tetris, self-playing snake)
+  - 6 firmware animations (matrix rain, Tetris, self-playing snake, Game of Life, maze, rotating cube), with transitions between scenes
   - A custom 16×16 drawing from the Worker (image 12, same `/img/<id>` path)
 
   Which image shows is decided remotely: the device polls a Cloudflare Worker (`GET /state` every 5 s; 0 = clock). The physical button (GPIO13) returns to the clock while an image shows (and tells the Worker via `POST /reset`), otherwise it cycles brightness in five steps. Brightness works as in the simple device: the slider/switch/button stack below (PWM on GPIO14, 300 Hz, calibrated 0..239 slider, stages 0 → 1 → 5 → 20 → 60 → 239). The earlier light entity with gamma and the sun-elevation auto-dimming were dropped when this config was re-derived from the simple one (Nov 2026).
@@ -52,16 +52,23 @@ The panel can be given as a gift. The gifter sets it up, pairs it to their accou
 ```
 components/obegraensad_panel/          — shared driver, loaded by both configs via
   ├── display.py                         external_components (type: local, path: components)
-  └── obegraensad_panel.cpp/.h         — DisplayBuffer impl: serpentine LED mapping +
-                                         shift-out via ISRInternalGPIOPin
+  ├── obegraensad_panel.cpp/.h         — DisplayBuffer impl: logical canvas -> rotation +
+  │                                      serpentine LED mapping -> shift-out via ISRInternalGPIOPin;
+  │                                      owns the brightness (PWM output)
+  ├── canvas.h, panel_map.h            — logical picture (bit planes, BCM-ready), LED mapping
+  └── transition.cpp/.h                — scene transitions (dissolve, wipe, fall, brightness dip)
 components/matrix_rain/                — matrix code rain, drawn by the clock device's display lambda
 components/tetris/                     — self-playing Tetris, likewise
 components/snake/                      — self-playing Snake, likewise
+components/life/, maze/, cube/         — Game of Life, maze, rotating cube, likewise
+sim/                                   — host simulator for all of the above
 
 obegraensad-clock.yaml  (full device)
   ├── matrix_rain (component)          — matrix code rain (id 8); the time crystallises out every 30 s
   ├── tetris, snake (components)       — self-playing games (ids 9, 10)
-  ├── display lambda                   — clock, animation (ids 8-10), or the bitmap in `current_rows`
+  ├── life, maze, cube (components)    — ids 13, 14, 15
+  ├── display lambda                   — clock, animation (ids 8-10, 13-15), or the bitmap in `current_rows`;
+  │                                      set_scene() starts a transition on every change
   ├── interval 5s → script sync_panel  — GET /state, then GET /img/<id> if a new bitmap is wanted
   ├── binary_sensor (GPIO13)           — back to clock (POST /reset) or step brightness
   ├── button "Back to Clock"           — same as the button while an image shows

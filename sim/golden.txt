@@ -1,3 +1,6 @@
 rain c15adc65e47ad4e5
-tetris a4f90fb8519c7fe7
-snake 2c2bb89cd65875f4
+tetris e72d8efd3a03f253
+snake 0556020cdf58ac04
+life 599abefc2a2499fe
+maze e0c183765b25871c
+cube a753a2327d8de8db
