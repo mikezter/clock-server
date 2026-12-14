@@ -32,6 +32,10 @@ script:
 
 display:
   - platform: obegraensad_panel
+    id: panel
+    brightness_output: matrix_brightness
+    # Only the clock: nothing to transition between.
+    transitions: false
     rotation: ${display_rotation}
     latch_pin: ${latch_pin}
     clock_pin: ${clock_pin}

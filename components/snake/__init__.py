@@ -4,8 +4,9 @@
       id: demo_snake
       update_interval: 700ms   # one move per interval
 
-The game runs on its own timer; the display lambda only draws it:
-`id(demo_snake).draw(it);`
+The game runs on its own timer while it is shown (it pauses when the display
+lambda stops drawing it); the lambda draws it into the panel's canvas:
+`id(demo_snake).render(id(panel).canvas());`
 """
 
 import esphome.codegen as cg

@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "esphome/components/display/display.h"
+#include "esphome/components/obegraensad_panel/canvas.h"
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 
@@ -40,10 +40,10 @@ class MatrixRain : public Component {
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::DATA; }
 
-  // Advance the animation to millis() and draw it. Call once per frame from
-  // the display lambda while the rain is shown. After a pause of more than a
-  // second it starts over from a dark screen.
-  void draw(display::Display &it);
+  // Advance the animation to millis() and draw it into the panel's canvas.
+  // Call once per frame from the display lambda while the rain is shown.
+  // After a pause of more than a second it starts over from a dark screen.
+  void render(obegraensad_panel::Canvas &canvas);
 
  protected:
   static constexpr int SIZE = 16;

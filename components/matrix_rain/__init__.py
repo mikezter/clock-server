@@ -4,7 +4,8 @@ from esphome.components import time
 from esphome.const import CONF_ID, CONF_TIME_ID
 
 # Matrix code rain for a 16x16 binary display. Not a display itself: the
-# display lambda calls id(<id>).draw(it) once per frame while it is shown.
+# display lambda calls id(<id>).render(id(panel).canvas()) once per frame
+# while it is shown.
 DEPENDENCIES = ["display"]
 
 matrix_rain_ns = cg.esphome_ns.namespace("matrix_rain")

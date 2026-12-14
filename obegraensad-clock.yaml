@@ -20,13 +20,13 @@ esphome:
   friendly_name: ${friendly_name}
 
 # Self-playing Tetris (image 9), one tick (move/rotate/fall a row)
-# per update_interval. Plays on its own timer, also while hidden.
+# per update_interval. Pauses while it is not shown.
 tetris:
   id: demo_tetris
   update_interval: 90ms
 
-# Self-playing Snake (image 10). Plays on its own timer, also while hidden;
-# the display lambda only draws it.
+# Self-playing Snake (image 10), one move per update_interval. Pauses while
+# it is not shown.
 snake:
   id: demo_snake
   update_interval: 300ms
@@ -215,6 +215,13 @@ sensor:
     lambda: 'return ESP.getFreeHeap();'
     update_interval: 30s
     unit_of_measurement: "B"
+  # Largest single allocation possible: shows heap fragmentation, which the
+  # free total hides (an HTTP response needs one contiguous block).
+  - platform: template
+    name: "Max Free Block"
+    lambda: 'return ESP.getMaxFreeBlockSize();'
+    update_interval: 30s
+    unit_of_measurement: "B"
 
 button:
   - platform: template
@@ -225,12 +232,18 @@ button:
 display:
   - platform: obegraensad_panel
     id: panel
+    brightness_output: matrix_brightness
     rotation: ${display_rotation}
     latch_pin: ${latch_pin}
     clock_pin: ${clock_pin}
     data_pin: ${data_pin}
     update_interval: ${display_update_interval}
+    # Everything lands in the panel's logical canvas: the clock via the font,
+    # the animations via render(), Worker bitmaps via set_bitmap(). set_scene()
+    # names what is shown; a change starts a transition (dissolve, wipe, fall
+    # or brightness dip, at random).
     lambda: |-
+      auto &canvas = id(panel).canvas();
       if (!id(showing_image)) {
         auto now = id(ntp_time).now();
         if (now.is_valid()) {
@@ -242,13 +255,17 @@ display:
         }
       } else {
         switch (id(image)) {
-          case 8:  id(rain).draw(it);         break;
-          case 9:  id(demo_tetris).draw(it);  break;
-          case 10: id(demo_snake).draw(it);   break;
+          case 8:  id(rain).render(canvas);         break;
+          case 9:  id(demo_tetris).render(canvas);  break;
+          case 10: id(demo_snake).render(canvas);   break;
           default:
-            // bitmap from the Worker (1..7, 12): fill the shift-register frame
-            // directly via a precomputed permutation (no per-pixel draw_pixel_at)
+            // bitmap from the Worker (1..7, 12)
             id(panel).set_bitmap(id(current_rows));
             break;
         }
       }
+      // 0 = clock; the drawing (12) counts as a new scene with each revision.
+      uint32_t scene = !id(showing_image) ? 0
+                     : id(image) == 12 ? 12u + ((uint32_t) id(loaded_rev) << 8)
+                     : (uint32_t) id(image);
+      id(panel).set_scene(scene);

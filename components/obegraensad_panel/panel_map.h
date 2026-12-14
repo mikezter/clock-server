@@ -1,0 +1,90 @@
+#pragma once
+
+// LED mapping of the Obegränsad panel, free of ESPHome dependencies so a host
+// test can check the real code. LED mapping based on
+// https://github.com/frumperino/FrekvensPanel by /u/frumperino (goodwires.org).
+
+#include <cstdint>
+
+namespace esphome {
+namespace obegraensad_panel {
+
+// The panel is wired as 2x8 blocks of 2 columns. Within each column the LED
+// index changes by 16 per row, running up in odd columns and down in even ones:
+//
+//  +---------+---------+---------+---------+---------+
+//  |  +----+ |  +----+ |  +----+ |  +----+ |  +----+ |
+//  |  |    | |  |    | |  |    | |  |    | |  |    | |
+//  |  v    | |  v    | |  v    | |  v    | |  v    | |
+//  | 254  14 |253   13 |  <...>  |242    2 |241    1 |   rows 0-7
+//  +---------+---------+---------+---------+---------+
+//  |  +----+ |  +----+ |  +----+ |  +----+ |  +----+ |
+//  |  |    | |  |    | |  |    | |  |    | |  |    | |
+//  |  v    | |  v    | |  v    | |  v    | |  v    | |
+//  | 255  15 | 252  12 |  <...>  | 243   3 | 240   0 |   rows 8-15
+//  +---------+---------+---------+---------+---------+
+//
+// The tables hold the index of the bottom LED of each column in each half.
+static const uint8_t LOOKUP_TOP[16] = {254, 14, 253, 13, 250, 10, 249, 9, 246, 6, 245, 5, 242, 2, 241, 1};
+static const uint8_t LOOKUP_BOTTOM[16] = {255, 15, 252, 12, 251, 11, 248, 8, 247, 7, 244, 4, 243, 3, 240, 0};
+
+// LED index of the physical pixel (x, y). LED i lives at frame[i % 16], bit i / 16.
+static inline uint8_t led_index(int x, int y) {
+  const uint8_t *lookup = (y > 7) ? LOOKUP_BOTTOM : LOOKUP_TOP;
+  int offset = (7 - (y % 8)) * 16;
+  return (x % 2 == 0) ? lookup[x] - offset : lookup[x] + offset;
+}
+
+// Rotation in quarter turns clockwise (0..3), as display: rotation: 0/90/180/270.
+// Fills perm[led] = source pixel (row * 16 + col) of the logical picture that
+// drives LED `led`. The transform is the one ESPHome's
+// DisplayBuffer::draw_pixel_at() applies, so a logical picture comes out
+// exactly as if it had been drawn pixel by pixel on a rotated display.
+static inline void build_perm(int quarter_turns, uint8_t *perm) {
+  constexpr int SIZE = 16;
+  for (int py = 0; py < SIZE; py++) {
+    for (int px = 0; px < SIZE; px++) {
+      int x = px, y = py;
+      switch (quarter_turns & 3) {
+        case 1: {
+          int t = x;
+          x = y;
+          y = t;
+          x = SIZE - x - 1;
+          break;
+        }
+        case 2:
+          x = SIZE - x - 1;
+          y = SIZE - y - 1;
+          break;
+        case 3: {
+          int t = x;
+          x = y;
+          y = t;
+          y = SIZE - y - 1;
+          break;
+        }
+        default:
+          break;
+      }
+      perm[led_index(x, y)] = (uint8_t) (py * SIZE + px);
+    }
+  }
+}
+
+// Turn one bit plane of the logical picture (16 rows, MSB = leftmost) into
+// the shift-register frame through the permutation.
+static inline void rows_to_frame(const uint8_t *perm, const uint16_t *rows, uint16_t *frame) {
+  for (int word = 0; word < 16; word++) {
+    uint16_t value = 0;
+    for (int bit = 0; bit < 16; bit++) {
+      uint8_t src = perm[word + 16 * bit];
+      if (rows[src >> 4] & (uint16_t) (0x8000u >> (src & 15)))
+        value |= (uint16_t) (1u << bit);
+    }
+    frame[word] = value;
+  }
+}
+
+}  // namespace obegraensad_panel
+}  // namespace esphome

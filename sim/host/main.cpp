@@ -4,11 +4,19 @@
 // The components are the real sources from components/, compiled against the
 // stub headers in sim/stubs: millis() is a virtual clock, random_uint32() is
 // seeded (--seed), so every run is reproducible. Like the device, every
-// polling component is updated on its own interval the whole time; once per
-// frame (33 ms) the shown scene is drawn into a fresh 16x16 buffer.
+// polling component gets update() on its own interval (the games pause
+// themselves while they are not drawn); once per frame (33 ms) the shown
+// scene is drawn into a cleared canvas, and a scene change runs the panel's
+// transition code (components/obegraensad_panel/transition.cpp), as
+// ObegraensadPanel::update() does.
 //
 //   animsim [--seed N] [--time HH:MM[:SS] | --no-time] [--frame-ms N]
-//           [--interval NAME=MS] --scene SPEC [--scene SPEC ...]
+//           [--interval NAME=MS] [--transition KIND | --no-transitions]
+//           --scene SPEC [--scene SPEC ...]
+//
+// KIND forces one transition kind: dissolve, wipe, fall, dip (default: random
+// like the device). During a DIP the frame line ends in "@<0..255>", the
+// brightness factor.
 //
 // SPEC is NAME:SECONDS, where NAME is an animation (rain, tetris, snake),
 // "blank", or file=PATH: a 16x16 bitmap as 16 integers (decimal or 0x hex,
@@ -20,7 +28,8 @@
 #include <string>
 #include <vector>
 
-#include "esphome/components/display/display.h"
+#include "esphome/components/obegraensad_panel/canvas.h"
+#include "esphome/components/obegraensad_panel/transition.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "matrix_rain/matrix_rain.h"
 #include "snake/snake.h"
@@ -42,7 +51,8 @@ uint32_t random_uint32() {  // xorshift32, seeded with --seed
 
 }  // namespace esphome
 
-using esphome::display::Display;
+using esphome::obegraensad_panel::Canvas;
+using esphome::obegraensad_panel::Transition;
 
 namespace {
 
@@ -50,7 +60,7 @@ struct Anim {
   const char *name;
   esphome::Component *component;
   esphome::PollingComponent *polling;  // nullptr: drawn per frame only
-  void (*draw)(Display &);
+  void (*render)(Canvas &);
   uint32_t next_update;
 };
 
@@ -61,9 +71,9 @@ esphome::snake::SnakeGame g_snake;
 
 // Defaults as in obegraensad-clock.yaml; override with --interval NAME=MS.
 std::vector<Anim> g_anims = {
-    {"rain", &g_rain, nullptr, [](Display &it) { g_rain.draw(it); }, 0},
-    {"tetris", &g_tetris, &g_tetris, [](Display &it) { g_tetris.draw(it); }, 0},
-    {"snake", &g_snake, &g_snake, [](Display &it) { g_snake.draw(it); }, 0},
+    {"rain", &g_rain, nullptr, [](Canvas &c) { g_rain.render(c); }, 0},
+    {"tetris", &g_tetris, &g_tetris, [](Canvas &c) { g_tetris.render(c); }, 0},
+    {"snake", &g_snake, &g_snake, [](Canvas &c) { g_snake.render(c); }, 0},
 };
 const uint32_t DEFAULT_INTERVALS[] = {0, 90, 300};
 
@@ -134,6 +144,8 @@ int main(int argc, char **argv) {
   std::vector<Scene> scenes;
   uint32_t seed = 1;
   uint32_t frame_ms = 33;
+  bool transitions = true;
+  int forced_kind = -1;
   int32_t start = parse_time("12:34:00");
   for (size_t i = 0; i < g_anims.size(); i++)
     if (g_anims[i].polling != nullptr)
@@ -154,6 +166,16 @@ int main(int argc, char **argv) {
       start = parse_time(value());
     } else if (a == "--no-time") {
       start = -1;
+    } else if (a == "--no-transitions") {
+      transitions = false;
+    } else if (a == "--transition") {
+      static const char *const NAMES[] = {"dissolve", "wipe", "fall", "dip"};
+      std::string v = value();
+      for (int k = 0; k < 4; k++)
+        if (v == NAMES[k])
+          forced_kind = k + 1;  // Transition::Kind, NONE = 0
+      if (forced_kind < 0)
+        die("--transition needs dissolve, wipe, fall or dip, got %s", v.c_str());
     } else if (a == "--frame-ms") {
       frame_ms = (uint32_t) atoi(value());
     } else if (a == "--interval") {
@@ -181,9 +203,14 @@ int main(int argc, char **argv) {
       a.next_update = a.polling->get_update_interval();
   }
 
-  printf("#obeg v1 size=16 planes=1 frame_ms=%u seed=%u\n", frame_ms, seed);
+  printf("#obeg v1 size=16 planes=%d frame_ms=%u seed=%u\n", Canvas::PLANES, frame_ms, seed);
   uint32_t scene_start = 0;
+  Canvas shown{};
+  Transition transition;
+  bool first = true;
   for (const Scene &scene : scenes) {
+    bool changed = !first;  // the panel starts a transition on every scene change
+    first = false;
     for (uint32_t t = scene_start; t < scene_start + scene.ms; t++) {
       esphome::g_now = t;
       for (auto &a : g_anims) {
@@ -194,15 +221,32 @@ int main(int argc, char **argv) {
       }
       if (t % frame_ms != 0)
         continue;
-      Display it;
+      Canvas screen;
       if (scene.anim >= 0) {
-        g_anims[scene.anim].draw(it);
+        g_anims[scene.anim].render(screen);
       } else {
-        memcpy(it.rows, scene.rows, sizeof(it.rows));
+        screen.load_rows(scene.rows);
       }
+      if (changed && transitions) {
+        uint32_t r = esphome::random_uint32();
+        if (forced_kind > 0) {
+          transition.start(shown, t, r, (Transition::Kind) forced_kind);
+        } else {
+          transition.start(shown, t, r);
+        }
+      }
+      changed = false;
+      float brightness = transition.active() ? transition.apply(screen, t) : 1.0f;
+      shown = screen;
       printf("%u", t);
-      for (uint16_t row : it.rows)
-        printf(" %04x", row);
+      for (int p = 0; p < Canvas::PLANES; p++) {
+        if (p > 0)
+          printf(" |");
+        for (uint16_t row : screen.plane[p])
+          printf(" %04x", row);
+      }
+      if (brightness < 1.0f)
+        printf(" @%d", (int) (brightness * 255.0f + 0.5f));
       printf("\n");
     }
     scene_start += scene.ms;

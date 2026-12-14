@@ -1,0 +1,52 @@
+#pragma once
+
+#include <cstdint>
+
+#include "canvas.h"
+
+namespace esphome {
+namespace obegraensad_panel {
+
+// Scene transition: when the panel switches between clock, bitmaps and
+// animations, the last shown picture hands over to the new one instead of
+// cutting. The new scene keeps running underneath (an animation does not wait
+// for the transition); apply() mixes the old picture into it each frame.
+//
+// Kinds, picked at random per change:
+//   DISSOLVE  pixel by pixel in a random order
+//   WIPE      a lit scan bar sweeps across, new picture behind it
+//   FALL      the old picture drops out of the bottom, the new one drops in
+//   DIP       the brightness dips to dark and back, swap in the middle
+// Everything works on whole rows and bit masks, the same for every bit plane,
+// so it keeps working when the canvas gets more planes (BCM).
+// Free of ESPHome dependencies: time and randomness are passed in, so the
+// host simulator runs the very same code.
+class Transition {
+ public:
+  enum class Kind : uint8_t { NONE, DISSOLVE, WIPE, FALL, DIP };
+
+  // Start from `from` (what is on the panel now) at time `now` (ms).
+  // `random` picks the kind and its variant.
+  void start(const Canvas &from, uint32_t now, uint32_t random);
+  // Start a given kind (simulator and tests).
+  void start(const Canvas &from, uint32_t now, uint32_t random, Kind kind);
+  bool active() const { return this->kind_ != Kind::NONE; }
+  Kind kind() const { return this->kind_; }
+
+  // `screen` holds the new scene's picture for this frame; it is replaced by
+  // the mixed picture. Returns the brightness factor (1 = unchanged; < 1
+  // only during DIP). Ends the transition when its time is up.
+  float apply(Canvas &screen, uint32_t now);
+
+  static uint32_t duration(Kind kind);
+
+ protected:
+  Canvas from_{};
+  Kind kind_{Kind::NONE};
+  uint8_t variant_{0};
+  uint32_t start_{0};
+  uint32_t seed_{0};
+};
+
+}  // namespace obegraensad_panel
+}  // namespace esphome

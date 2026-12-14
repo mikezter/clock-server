@@ -3,19 +3,41 @@
 #include <cstdint>
 
 #include "esphome/components/display/display_buffer.h"
+#include "esphome/components/output/float_output.h"
 #include "esphome/core/hal.h"
+
+#include "canvas.h"
+#include "transition.h"
 
 namespace esphome {
 namespace obegraensad_panel {
 
 // IKEA Obegränsad 16x16 LED panel: a chain of shift registers driven over
 // three GPIOs (data + clock, then a latch pulse commits the frame).
-// The frame is kept as 256 bits, already in the order they are shifted out.
+//
+// Everything is drawn into a logical canvas (screen_): unrotated, row y with
+// MSB = leftmost pixel. The ESPHome rotation is kept out of the base class
+// (its rotation stays 0, see set_rotation()) and applied only once per frame,
+// together with the LED mapping, through a precomputed permutation when the
+// canvas is turned into the shift-register frame. So font drawing,
+// animations and Worker bitmaps all land in the same place, and scene
+// transitions work on plain logical pictures.
+//
+// The panel also owns the brightness: the brightness number sets the base
+// level, the panel writes it to the PWM output (the panel's output-enable
+// pin), scaled during a DIP transition. Grey levels via BCM would also need
+// to time that pin, so it belongs here.
 class ObegraensadPanel : public display::DisplayBuffer {
  public:
   void set_latch_pin(InternalGPIOPin *pin) { this->latch_pin_ = pin; }
   void set_clock_pin(InternalGPIOPin *pin) { this->clock_pin_ = pin; }
   void set_data_pin(InternalGPIOPin *pin) { this->data_pin_ = pin; }
+  void set_brightness_output(output::FloatOutput *output) { this->brightness_output_ = output; }
+  void set_transitions(bool enabled) { this->transitions_ = enabled; }
+
+  // Keep the rotation for the permutation; the base class stays at 0 degrees,
+  // so draw_pixel_at() hands logical coordinates to the canvas.
+  void set_rotation(display::DisplayRotation rotation) override { this->panel_rotation_ = rotation; }
 
   void setup() override;
   void update() override;
@@ -25,21 +47,27 @@ class ObegraensadPanel : public display::DisplayBuffer {
   display::DisplayType get_display_type() override { return display::DisplayType::DISPLAY_TYPE_BINARY; }
   void fill(Color color) override;
 
-  // Fill the shift-register frame directly from a 16x16 bitmap (16 rows,
-  // MSB = leftmost pixel, as served by the Worker at GET /img/<id>), applying
-  // the display rotation and the LED mapping through a precomputed
-  // permutation. Replaces 256 per-pixel draw_pixel_at() calls (each with
-  // clipping, the rotation transform, a virtual dispatch and a watchdog feed).
-  void set_bitmap(const uint16_t *rows);
+  // The logical picture of the frame being drawn; the display lambda hands it
+  // to the animations (render(Canvas &)).
+  Canvas &canvas() { return this->screen_; }
+  // A Worker bitmap (16 rows, MSB = leftmost pixel, GET /img/<id>).
+  void set_bitmap(const uint16_t *rows) { this->screen_.load_rows(rows); }
+  // Name what this frame shows (e.g. the image id, 0 = clock). When it
+  // differs from the previous frame's, a transition starts from the picture
+  // that was on the panel. The first call only records it.
+  void set_scene(uint32_t key);
+
+  // Base brightness 0..1 from the brightness number (0 = off).
+  void set_brightness(float level);
 
  protected:
-  static constexpr int SIZE = 16;
+  static constexpr int SIZE = Canvas::SIZE;
 
   int get_width_internal() override { return SIZE; }
   int get_height_internal() override { return SIZE; }
   void draw_absolute_pixel_internal(int x, int y, Color color) override;
   void write_frame_();
-  void build_bitmap_perm_();
+  void apply_brightness_();
 
   InternalGPIOPin *latch_pin_{nullptr};
   InternalGPIOPin *clock_pin_{nullptr};
@@ -49,10 +77,25 @@ class ObegraensadPanel : public display::DisplayBuffer {
   ISRInternalGPIOPin clock_;
   ISRInternalGPIOPin data_;
 
+  display::DisplayRotation panel_rotation_{display::DISPLAY_ROTATION_0_DEGREES};
+
+  Canvas screen_{};  // being drawn this frame
+  Canvas shown_{};   // what the panel showed last frame (transition start)
+
+  bool transitions_{true};
+  bool has_scene_{false};
+  uint32_t scene_{0};
+  Transition transition_{};
+
+  output::FloatOutput *brightness_output_{nullptr};
+  float brightness_{1.0f};
+  float dip_{1.0f};
+  float written_brightness_{-1.0f};
+
   // LED with index i lives at frame_[i % 16], bit (i / 16).
   uint16_t frame_[SIZE]{};
 
-  // For each LED index, the source bitmap bit (row * 16 + col) that drives it,
+  // For each LED index, the logical pixel (row * 16 + col) that drives it,
   // with the display rotation applied. Built once in setup().
   uint8_t bitmap_perm_[SIZE * SIZE]{};
 };

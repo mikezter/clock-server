@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "esphome/components/display/display.h"
+#include "esphome/components/obegraensad_panel/canvas.h"
 #include "esphome/core/component.h"
 
 namespace esphome {
@@ -22,15 +22,19 @@ namespace tetris {
 // until it is above its target, then falls one row per tick. Full rows are
 // wiped from the middle outwards, then collapse. When a piece no longer fits
 // at the top, the board holds for a moment, sinks out row by row, and a new
-// game starts. Everything is drawn solid; no temporal dithering.
+// game starts. Everything is drawn solid; no temporal dithering. While it is
+// not shown, the game pauses.
 class Tetris : public PollingComponent {
  public:
   void setup() override;
   void update() override;  // one tick
   void dump_config() override;
 
-  // Draw the current state; call from the display lambda on every frame.
-  void draw(display::Display &it) const;
+  // Draw the current state into the panel's canvas; call from the display
+  // lambda on every frame while Tetris is shown. The game only plays while it
+  // is drawn: after PAUSE_AFTER_MS without render() it pauses and later
+  // continues where it stopped.
+  void render(obegraensad_panel::Canvas &canvas);
 
  protected:
   static constexpr int W = 16;
@@ -42,6 +46,7 @@ class Tetris : public PollingComponent {
   // endless (hours), 150 = ~8 min and ~120 lines per game (2..18 min),
   // 300 = ~2 min with few lines.
   static constexpr int NOISE = 150;
+  static constexpr uint32_t PAUSE_AFTER_MS = 1000;
 
   enum class Phase : uint8_t { MOVE, DROP, WIPE, GAME_OVER, SINK };
 
@@ -66,6 +71,7 @@ class Tetris : public PollingComponent {
   Phase phase_{Phase::MOVE};
   uint16_t full_rows_{0};  // WIPE: bit y = row y is full
   uint8_t timer_{0};       // WIPE/GAME_OVER: ticks so far
+  uint32_t last_render_{0};
 };
 
 }  // namespace tetris

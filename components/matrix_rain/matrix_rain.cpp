@@ -225,7 +225,7 @@ void MatrixRain::update_reveal_(uint32_t now) {
   this->revealing_ = want;
 }
 
-void MatrixRain::draw(display::Display &it) {
+void MatrixRain::render(obegraensad_panel::Canvas &canvas) {
   uint32_t now = millis();
   if (!this->running_ || now - this->last_draw_ > 1000)
     this->reset_(now);
@@ -238,14 +238,17 @@ void MatrixRain::draw(display::Display &it) {
   if (every(now, this->last_spawn_, SPAWN_MS))
     this->spawn_rain_();
 
+  // On/off by the per-cell cut, drawn at full brightness. (With grey levels
+  // (Canvas::PLANES > 1) level_ could be drawn as is, but with one plane a
+  // level below 128 would be dark, so it stays binary here.)
   for (int y = 0; y < SIZE; y++)
     for (int x = 0; x < SIZE; x++)
       if (this->held_(x, y) || this->level_[y][x] > this->cut_[y][x])
-        it.draw_pixel_at(x, y);
+        canvas.set(x, y);
   // Heads are always lit, even where their glyph has a gap.
   for (auto &d : this->drops_)
     if (d.active && d.y >= 0)
-      it.draw_pixel_at(d.x, d.y);
+      canvas.set(d.x, d.y);
 }
 
 }  // namespace matrix_rain

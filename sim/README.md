@@ -27,15 +27,21 @@ sim/golden.sh                                        # regression check, see bel
 One line per frame: the time in ms, then the 16 rows as hex, MSB = leftmost
 pixel (the same layout as `GET /img/<id>` and `set_bitmap()`). With
 `planes=N > 1` a frame has N groups of 16 rows separated by ` | `, the most
-significant brightness bit first; `view.py` shows them as grey levels.
+significant brightness bit first; `view.py` shows them as grey levels. An
+optional trailing `@N` (0..255) is the whole panel's brightness factor, e.g.
+during a brightness-dip transition.
 
 ## Pieces
 
 - `host/`: `animsim` compiles the real `components/*/*.cpp` against the stub
-  headers in `stubs/esphome/` (component base classes, display, virtual
-  `millis()`, seeded `random_uint32()`, a clock that starts at `--time`). Like
+  headers in `stubs/esphome/` (component base classes, virtual
+  `millis()`, seeded `random_uint32()`, a clock that starts at `--time`; the
+  panel's ESPHome-free `canvas.h`/`transition` come in through a symlink). Like
   the device, every polling animation is updated on its own interval all the
-  time; once per frame the shown scene is drawn. Intervals default to the
+  time (the games pause themselves while not drawn, as on the device); once
+  per frame the shown scene is rendered into a canvas, and a scene change
+  runs the panel's own transition code (`--transition dissolve|wipe|fall|dip`
+  forces a kind, `--no-transitions` turns them off). Intervals default to the
   values in `obegraensad-clock.yaml` (`--interval tetris=50` overrides).
   A new animation: add its directory to `ANIMS` in `host/Makefile` and an
   entry in `g_anims` in `host/main.cpp`.
@@ -49,5 +55,6 @@ significant brightness bit first; `view.py` shows them as grey levels.
   `golden.txt`. A refactoring that should not change the picture must keep the
   hashes; after an intended change run `sim/golden.sh --update` and commit.
 
-The simulator shows the logical picture (no display rotation) and on/off
-LEDs as the firmware decides them; it does not model the panel's PWM.
+The simulator shows the logical picture (no display rotation) and the
+LEDs as the firmware decides them, plus the brightness factor of a dip
+transition; it does not model the PWM's calibration.

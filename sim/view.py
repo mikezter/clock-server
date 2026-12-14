@@ -30,6 +30,11 @@ def read_stream(f):
                 if field.startswith("planes="):
                     planes = int(field[7:])
             continue
+        # Optional trailing "@N": whole-panel brightness 0..255 (PWM), e.g. a DIP transition.
+        brightness = 255
+        if "@" in line:
+            line, b = line.rsplit("@", 1)
+            brightness = int(b)
         head, *rest = line.split(None, 1)
         parts = rest[0].split("|") if rest else []
         if len(parts) != planes:
@@ -46,7 +51,7 @@ def read_stream(f):
                     if row & (0x8000 >> x):
                         levels[y][x] += weight
         full = (1 << planes) - 1
-        yield int(head), [[v * 255 // full for v in r] for r in levels]
+        yield int(head), [[v * brightness // full for v in r] for r in levels]
 
 
 def select(frames, start, end):

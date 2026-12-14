@@ -111,8 +111,11 @@ number:
       - lambda: |-
           int n = (int) x;
           if (n > 0) id(last_on_level) = n;
-          // 1..239 -> 1/239..1, mapped by min_power to 17/255..255/255
-          id(matrix_brightness).set_level(n / 239.0f);
+          // 1..239 -> 1/239..1, mapped by min_power to 17/255..255/255.
+          // The panel writes it to matrix_brightness (it dips it during a
+          // DIP transition), so each device's display needs id: panel and
+          // brightness_output: matrix_brightness.
+          id(panel).set_brightness(n / 239.0f);
 
 switch:
   - platform: template

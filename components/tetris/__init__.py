@@ -4,8 +4,9 @@
       id: demo_tetris
       update_interval: 50ms   # one game tick: one move, rotation or row of fall
 
-The game runs on its own timer; the display lambda only draws it:
-`id(demo_tetris).draw(it);`
+The game runs on its own timer while it is shown (it pauses when the display
+lambda stops drawing it); the lambda draws it into the panel's canvas:
+`id(demo_tetris).render(id(panel).canvas());`
 """
 
 import esphome.codegen as cg

@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "esphome/core/hal.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
@@ -189,6 +190,8 @@ void Tetris::lock_() {
 }
 
 void Tetris::update() {
+  if (millis() - this->last_render_ > PAUSE_AFTER_MS)
+    return;  // not shown: pause, continue when it is drawn again
   switch (this->phase_) {
     case Phase::MOVE:
       // One step per tick: rotate first, then slide (the plan checked that
@@ -245,7 +248,8 @@ void Tetris::update() {
   }
 }
 
-void Tetris::draw(display::Display &it) const {
+void Tetris::render(obegraensad_panel::Canvas &canvas) {
+  this->last_render_ = millis();
   // Wipe full rows from the middle outwards: after t ticks the 2t middle
   // columns are dark.
   const int t = this->phase_ == Phase::WIPE ? this->timer_ + 1 : 0;
@@ -259,7 +263,7 @@ void Tetris::draw(display::Display &it) const {
         continue;
       if (wiping && x >= W / 2 - t && x < W / 2 + t)
         continue;
-      it.draw_pixel_at(x, y);
+      canvas.set(x, y);
     }
   }
   if (this->phase_ == Phase::MOVE || this->phase_ == Phase::DROP) {
@@ -267,7 +271,7 @@ void Tetris::draw(display::Display &it) const {
       int x, y;
       cell(this->type_, this->rot_, i, x, y);
       if (this->py_ + y >= 0)
-        it.draw_pixel_at(this->px_ + x, this->py_ + y);
+        canvas.set(this->px_ + x, this->py_ + y);
     }
   }
 }

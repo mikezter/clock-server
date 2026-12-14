@@ -3,8 +3,12 @@
 
 ROOT     := ../..
 ANIMS    := matrix_rain tetris snake
-SRCS     := main.cpp $(foreach a,$(ANIMS),$(wildcard $(ROOT)/components/$(a)/*.cpp))
+# The panel's transition code is shared with the device; the rest of the
+# panel component needs ESPHome and is not built here.
+SRCS     := main.cpp $(ROOT)/components/obegraensad_panel/transition.cpp \
+            $(foreach a,$(ANIMS),$(wildcard $(ROOT)/components/$(a)/*.cpp))
 HDRS     := $(wildcard ../stubs/esphome/*/*.h ../stubs/esphome/components/*/*.h) \
+            $(wildcard $(ROOT)/components/obegraensad_panel/*.h) \
             $(foreach a,$(ANIMS),$(wildcard $(ROOT)/components/$(a)/*.h))
 OUT      := ../build/animsim
 CXX      ?= g++
