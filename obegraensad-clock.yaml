@@ -29,7 +29,7 @@ tetris:
 # the display lambda only draws it.
 snake:
   id: demo_snake
-  update_interval: 700ms
+  update_interval: 300ms
 
 # Matrix code rain (image 8); every 30 s the time crystallises out of it.
 matrix_rain:
