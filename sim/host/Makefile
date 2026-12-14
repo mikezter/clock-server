@@ -1,0 +1,20 @@
+# Builds sim/build/animsim from the real component sources plus the stubs.
+# A new animation: add its directory to ANIMS and register it in main.cpp.
+
+ROOT     := ../..
+ANIMS    := matrix_rain tetris snake
+SRCS     := main.cpp $(foreach a,$(ANIMS),$(wildcard $(ROOT)/components/$(a)/*.cpp))
+HDRS     := $(wildcard ../stubs/esphome/*/*.h ../stubs/esphome/components/*/*.h) \
+            $(foreach a,$(ANIMS),$(wildcard $(ROOT)/components/$(a)/*.h))
+OUT      := ../build/animsim
+CXX      ?= g++
+CXXFLAGS ?= -std=gnu++20 -O2 -Wall -Wextra -Wno-unused-parameter
+CPPFLAGS += -I../stubs -I$(ROOT)/components
+
+$(OUT): $(SRCS) $(HDRS) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(SRCS)
+
+.PHONY: clean
+clean:
+	rm -f $(OUT)
