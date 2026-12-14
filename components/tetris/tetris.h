@@ -6,9 +6,9 @@
 #include "esphome/core/component.h"
 
 namespace esphome {
-namespace falling_blocks {
+namespace tetris {
 
-// Self-playing falling-blocks game on the 16x16 panel (demo / attract mode),
+// Self-playing Tetris on the 16x16 panel (demo / attract mode),
 // with all seven tetrominoes (I O T S Z J L) and all their rotations.
 //
 // Pieces come from a shuffled bag of seven, so each piece shows up once per
@@ -23,7 +23,7 @@ namespace falling_blocks {
 // wiped from the middle outwards, then collapse. When a piece no longer fits
 // at the top, the board holds for a moment, sinks out row by row, and a new
 // game starts. Everything is drawn solid; no temporal dithering.
-class FallingBlocks : public PollingComponent {
+class Tetris : public PollingComponent {
  public:
   void setup() override;
   void update() override;  // one tick
@@ -68,5 +68,5 @@ class FallingBlocks : public PollingComponent {
   uint8_t timer_{0};       // WIPE/GAME_OVER: ticks so far
 };
 
-}  // namespace falling_blocks
+}  // namespace tetris
 }  // namespace esphome

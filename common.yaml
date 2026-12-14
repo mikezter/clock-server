@@ -17,7 +17,7 @@ substitutions:
   button_pin: GPIO13
   brightness_pin: GPIO14
   display_rotation: "90"
-  # The animations (components/matrix_rain, falling_blocks, snake) are timed
+  # The animations (components/matrix_rain, tetris, snake) are timed
   # by the clock, not by frames; this only sets how often the panel redraws.
   display_update_interval: 33ms
 
@@ -39,7 +39,7 @@ external_components:
   - source:
       type: local
       path: components
-    components: [ obegraensad_panel, matrix_rain, falling_blocks, snake ]
+    components: [ obegraensad_panel, matrix_rain, tetris, snake ]
 
 esp8266:
   board: d1_mini

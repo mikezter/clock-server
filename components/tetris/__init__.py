@@ -1,11 +1,11 @@
-"""Self-playing falling-blocks game (the seven tetrominoes) for the 16x16 panel.
+"""Self-playing Tetris (all seven tetrominoes) for the 16x16 panel.
 
-    falling_blocks:
-      id: blocks
+    tetris:
+      id: demo_tetris
       update_interval: 50ms   # one game tick: one move, rotation or row of fall
 
 The game runs on its own timer; the display lambda only draws it:
-`id(blocks).draw(it);`
+`id(demo_tetris).draw(it);`
 """
 
 import esphome.codegen as cg
@@ -14,12 +14,12 @@ from esphome.const import CONF_ID
 
 DEPENDENCIES = ["display"]
 
-falling_blocks_ns = cg.esphome_ns.namespace("falling_blocks")
-FallingBlocks = falling_blocks_ns.class_("FallingBlocks", cg.PollingComponent)
+tetris_ns = cg.esphome_ns.namespace("tetris")
+Tetris = tetris_ns.class_("Tetris", cg.PollingComponent)
 
 CONFIG_SCHEMA = cv.Schema(
     {
-        cv.GenerateID(): cv.declare_id(FallingBlocks),
+        cv.GenerateID(): cv.declare_id(Tetris),
     }
 ).extend(cv.polling_component_schema("50ms"))
 

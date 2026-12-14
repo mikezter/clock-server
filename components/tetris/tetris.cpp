@@ -1,4 +1,4 @@
-#include "falling_blocks.h"
+#include "tetris.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -7,9 +7,9 @@
 #include "esphome/core/log.h"
 
 namespace esphome {
-namespace falling_blocks {
+namespace tetris {
 
-static const char *const TAG = "falling_blocks";
+static const char *const TAG = "tetris";
 
 // The seven tetrominoes in their spawn orientation: bounding box size and the
 // four cells (x, y) inside it. Rotating clockwise maps (x, y) to
@@ -42,20 +42,20 @@ static void cell(uint8_t type, uint8_t rot, int i, int &x, int &y) {
 
 static int spawn_x(uint8_t type) { return (16 - SHAPES[type].size) / 2; }
 
-void FallingBlocks::setup() { this->new_game_(); }
+void Tetris::setup() { this->new_game_(); }
 
-void FallingBlocks::dump_config() {
-  ESP_LOGCONFIG(TAG, "Falling blocks:");
+void Tetris::dump_config() {
+  ESP_LOGCONFIG(TAG, "Tetris:");
   LOG_UPDATE_INTERVAL(this);
 }
 
-void FallingBlocks::new_game_() {
+void Tetris::new_game_() {
   memset(this->rows_, 0, sizeof(this->rows_));
   this->bag_pos_ = 7;
   this->spawn_();
 }
 
-bool FallingBlocks::fits_(uint8_t type, uint8_t rot, int px, int py) const {
+bool Tetris::fits_(uint8_t type, uint8_t rot, int px, int py) const {
   for (int i = 0; i < 4; i++) {
     int x, y;
     cell(type, rot, i, x, y);
@@ -69,7 +69,7 @@ bool FallingBlocks::fits_(uint8_t type, uint8_t rot, int px, int py) const {
   return true;
 }
 
-void FallingBlocks::spawn_() {
+void Tetris::spawn_() {
   if (this->bag_pos_ >= 7) {  // refill and shuffle (Fisher-Yates)
     for (uint8_t i = 0; i < 7; i++)
       this->bag_[i] = i;
@@ -95,7 +95,7 @@ void FallingBlocks::spawn_() {
 
 // Board features after a placement; higher is better. Weights after Yiyuan
 // Lee's "El-Tetris"-style linear evaluation (lines, height, holes, bumpiness).
-int FallingBlocks::score_(const uint16_t *rows) const {
+int Tetris::score_(const uint16_t *rows) const {
   int lines = 0;
   uint16_t board[H];
   int n = H;
@@ -133,7 +133,7 @@ int FallingBlocks::score_(const uint16_t *rows) const {
   return 76 * lines - 51 * total - 36 * holes - 18 * bump;
 }
 
-bool FallingBlocks::plan_() {
+bool Tetris::plan_() {
   const int sx = spawn_x(this->type_);
   bool found = false;
   int best = 0;
@@ -169,7 +169,7 @@ bool FallingBlocks::plan_() {
   return found;
 }
 
-void FallingBlocks::lock_() {
+void Tetris::lock_() {
   for (int i = 0; i < 4; i++) {
     int x, y;
     cell(this->type_, this->rot_, i, x, y);
@@ -188,7 +188,7 @@ void FallingBlocks::lock_() {
   }
 }
 
-void FallingBlocks::update() {
+void Tetris::update() {
   switch (this->phase_) {
     case Phase::MOVE:
       // One step per tick: rotate first, then slide (the plan checked that
@@ -245,7 +245,7 @@ void FallingBlocks::update() {
   }
 }
 
-void FallingBlocks::draw(display::Display &it) const {
+void Tetris::draw(display::Display &it) const {
   // Wipe full rows from the middle outwards: after t ticks the 2t middle
   // columns are dark.
   const int t = this->phase_ == Phase::WIPE ? this->timer_ + 1 : 0;
@@ -272,5 +272,5 @@ void FallingBlocks::draw(display::Display &it) const {
   }
 }
 
-}  // namespace falling_blocks
+}  // namespace tetris
 }  // namespace esphome

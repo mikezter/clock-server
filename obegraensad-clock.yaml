@@ -5,7 +5,7 @@
 # lambda and the Worker integration. It polls the Worker and shows the image it
 # asks for. Static bitmaps come from the Worker (GET /img/<id>), only the
 # animations live in the firmware, each as its own component: matrix rain
-# (components/matrix_rain), falling blocks (components/falling_blocks) and
+# (components/matrix_rain), Tetris (components/tetris) and
 # snake (components/snake).
 
 substitutions:
@@ -189,10 +189,10 @@ sensor:
     update_interval: 30s
     unit_of_measurement: "B"
 
-# Self-playing falling blocks (image 9), one tick (move/rotate/fall a row)
+# Self-playing Tetris (image 9), one tick (move/rotate/fall a row)
 # per update_interval. Plays on its own timer, also while hidden.
-falling_blocks:
-  id: blocks
+tetris:
+  id: demo_tetris
   update_interval: 50ms
 
 # Self-playing Snake (image 10). Plays on its own timer, also while hidden;
@@ -228,7 +228,7 @@ display:
       } else {
         switch (id(image)) {
           case 8:  id(rain).draw(it);         break;
-          case 9:  id(blocks).draw(it);       break;
+          case 9:  id(demo_tetris).draw(it);  break;
           case 10: id(demo_snake).draw(it);   break;
           default:
             // bitmap from the Worker (1..7, 12): fill the shift-register frame
