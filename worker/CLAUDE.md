@@ -29,7 +29,7 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 ## Device side (ESPHome, repo root)
 - Component `../components/worker_sync` (`worker_sync:` in `../obegraensad-clock.yaml`), non-blocking
   over ESPAsyncTCP, plain HTTP. Firmware docs: `../CLAUDE.md`.
-- Every 5 s `GET /state`, and only if the id is a bitmap it does not have yet (or a new revision
+- Every 2 s `GET /state`, and only if the id is a bitmap it does not have yet (or a new revision
   of 12) `GET /img/<id>`; `POST /reset` when dismissed on the panel. It parses the raw HTTP
   response itself (Content-Length or chunked), so keep responses small and plain.
 - Image indices: 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery (bitmaps
