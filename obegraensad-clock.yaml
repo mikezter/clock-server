@@ -69,7 +69,10 @@ worker_sync:
   id: worker
   host: clock-server.mikezter.workers.dev
   user_agent: obegraensad-clock
-  poll_interval: 5s
+  # 2 s: a click in the web UI shows after ~1 s on average. Each /state is one
+  # Worker request and one Durable Object request; 2 s = 43,200 a day of the
+  # 100,000/day each on Workers Free (1 s would leave too little for the rest).
+  poll_interval: 2s
   # 0 = clock, 1..7 and 12 = bitmap from the Worker, the ids below =
   # animations in the firmware, 11 = all white (disabled: WiFi dropped).
   max_image: 15

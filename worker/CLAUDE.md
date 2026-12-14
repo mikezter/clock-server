@@ -11,7 +11,7 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
   - `GET /draw`    → 16×16 pixel editor webpage (the `DRAW_PAGE` constant)
   - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>}`
   - `POST /reset`  → back to the clock immediately (device dismiss signal)
-  - `GET /state`   → device polls this every 5s; returns a plain-text integer
+  - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns a plain-text integer
   - `GET /img/<id>` → 16 newline-separated uint16 rows (MSB = leftmost pixel): ids 1..7
     from `src/IMAGES.js` (taken from the firmware's old images.h), id 12 = the free
     drawing; 404 otherwise. The device fetches the bitmap for the id it got from `/state`.

@@ -5,7 +5,7 @@
 Turns the IKEA **Obegränsad** 16×16 LED wall panel into a network-connected pixel display: an ESP8266 running ESPHome shows the time, and a small Cloudflare Worker tells it when to show something else instead: an image, an animation, a drawing, or the temperature at home.
 
 ```
-[ phone / browser ] ──POST──▶ [ Cloudflare Worker ] ◀──poll every 5 s── [ panel (ESP8266) ]
+[ phone / browser ] ──POST──▶ [ Cloudflare Worker ] ◀──poll every 2 s── [ panel (ESP8266) ]
 [ panel-climate   ] ──POST──▶        (state in a Durable Object)
 ```
 

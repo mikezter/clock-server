@@ -18,7 +18,7 @@ There are two device configs that share the same driver and wiring:
   - 6 firmware animations (matrix rain, Tetris, self-playing snake, Game of Life, maze, rotating cube), with transitions between scenes
   - A custom 16×16 drawing from the Worker (image 12, same `/img/<id>` path)
 
-  Which image shows is decided remotely: the device polls a Cloudflare Worker (`GET /state` every 5 s; 0 = clock). The physical button (GPIO13) returns to the clock while an image shows (and tells the Worker via `POST /reset`), otherwise it cycles brightness in five steps. Brightness works as in the simple device: the slider/switch/button stack below (PWM on GPIO14, 300 Hz, calibrated 0..239 slider, stages 0 → 1 → 5 → 20 → 60 → 239). The earlier light entity with gamma and the sun-elevation auto-dimming were dropped when this config was re-derived from the simple one (Nov 2026).
+  Which image shows is decided remotely: the device polls a Cloudflare Worker (`GET /state` every 2 s; 0 = clock). The physical button (GPIO13) returns to the clock while an image shows (and tells the Worker via `POST /reset`), otherwise it cycles brightness in five steps. Brightness works as in the simple device: the slider/switch/button stack below (PWM on GPIO14, 300 Hz, calibrated 0..239 slider, stages 0 → 1 → 5 → 20 → 60 → 239). The earlier light entity with gamma and the sun-elevation auto-dimming were dropped when this config was re-derived from the simple one (Nov 2026).
 - **`obegraensad-simple.yaml`** — a minimal clock-only device. See "The simple device" below.
 
 This is a functional, working tinkerer's project. The vision is to make it something more.
@@ -69,7 +69,7 @@ obegraensad-clock.yaml  (full device)
   ├── life, maze, cube (components)    — ids 13, 14, 15
   ├── display lambda                   — clock, animation (ids 8-10, 13-15), or the Worker bitmap;
   │                                      set_scene() starts a transition on every change
-  ├── worker_sync (component)          — every 5 s GET /state, then GET /img/<id> if a new bitmap is
+  ├── worker_sync (component)          — every 2 s GET /state, then GET /img/<id> if a new bitmap is
   │                                      wanted; POST /reset on dismiss; non-blocking (ESPAsyncTCP)
   ├── binary_sensor (GPIO13)           — back to clock (POST /reset) or step brightness
   ├── button "Back to Clock"           — same as the button while an image shows

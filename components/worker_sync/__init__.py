@@ -3,7 +3,7 @@
     worker_sync:
       id: worker
       host: clock-server.mikezter.workers.dev
-      poll_interval: 5s
+      poll_interval: 2s
       max_image: 15
       animations: [8, 9, 10, 13, 14, 15]   # shown by the firmware, nothing to fetch
       disabled: [11]
