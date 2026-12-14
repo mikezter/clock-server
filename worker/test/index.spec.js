@@ -62,7 +62,7 @@ describe("clock-server", () => {
 		const rows = Array.from({ length: 16 }, (_, i) => (i * 257) & 0xffff);
 		await post("/custom", { rows });
 		expect(await text("/img/12")).toBe(rows.join("\n"));
-		for (const id of [0, 8, 9, 10, 11, 13, 99]) {
+		for (const id of [0, 8, 9, 10, 11, 13, 14, 15, 99]) {
 			expect((await SELF.fetch(BASE + "/img/" + id)).status).toBe(404);
 		}
 	});

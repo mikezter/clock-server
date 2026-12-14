@@ -34,8 +34,8 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 - Correct syntax for this ESPHome version: `response->status_code` (NOT `response_code`),
   and `body` is in scope as a std::string.
 - Image indices: 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery (bitmaps
-  from the Worker), 8=matrix 9=tetris 10=snake (animations in the firmware), 11=all white
-  (disabled), 12=free drawing. The physical button dismisses a shown image (POST /reset) or
+  from the Worker), 8=matrix 9=tetris 10=snake 13=life 14=maze 15=cube (animations in the
+  firmware), 11=all white (disabled), 12=free drawing. The physical button dismisses a shown image (POST /reset) or
   steps the brightness.
 
 ## Pixel editor (DRAW_PAGE)

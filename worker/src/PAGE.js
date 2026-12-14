@@ -36,6 +36,7 @@ export const PAGE = `<!doctype html>
 <script>
   // image index -> label/icon. Matches your ESPHome globals:
   // 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery 8=matrix 9=tetris 10=snake
+  // 12=drawing 13=life 14=maze 15=cube
   const IMAGES = [
     { img:3, ico:"❤️", lbl:"Heart" },
     { img:2, ico:"🙂", lbl:"Smiley" },
@@ -46,6 +47,9 @@ export const PAGE = `<!doctype html>
     { img:8, ico:"🌧️", lbl:"Matrix" },
     { img:9, ico:"🟦", lbl:"Tetris" },
     { img:10, ico:"🐍", lbl:"Snake" },
+    { img:13, ico:"🧬", lbl:"Life" },
+    { img:14, ico:"🌀", lbl:"Maze" },
+    { img:15, ico:"🧊", lbl:"Cube" },
   ];
   const TTL = 60; // seconds
   const grid = document.getElementById("grid");

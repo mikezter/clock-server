@@ -1,5 +1,5 @@
 // Static 16x16 bitmaps served at GET /img/<id>. One uint16_t per row, bit 15 = leftmost pixel.
-// Ids match the device: 0 = clock, 1..7 below, 8..10 = animations in the firmware,
+// Ids match the device: 0 = clock, 1..7 below, 8..10 and 13..15 = animations in the firmware,
 // 12 = free drawing (stored in the Durable Object, see CUSTOM_IMG in index.js).
 // Taken verbatim from the firmware images.h; 11 (all white) stays disabled.
 
