@@ -102,7 +102,7 @@ display:
 - `GET /draw`: 16×16 pixel editor with the panel's real aspect ratio
 - `POST /set` `{img, ttl}`, `POST /reset`, `GET /state`, `GET /img/<id>`, `GET|POST /custom`
 
-State is kept in a SQLite Durable Object (strongly consistent). Details in `worker/CLAUDE.md`.
+State is kept in a SQLite Durable Object (strongly consistent). Details in `worker/AGENTS.md`.
 
 ```bash
 cd worker

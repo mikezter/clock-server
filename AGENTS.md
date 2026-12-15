@@ -1,0 +1,48 @@
+# clock-server
+
+ESPHome firmware for an IKEA OBEGRÄNSAD 16×16 LED panel on a Wemos D1 Mini (ESP8266), the Cloudflare Worker that tells it what to show, and a local climate service. User docs, image ids and hardware: `README.md`. Product idea and roadmap (partly outdated): `VISION.md`. Machine and network context lives outside the repo in `~/werkstatt` (card `projekte/clock-server.md`).
+
+Load only what the task needs: this file, then the one note for the folder you touch.
+
+## Layout (the repo root is the ESPHome config dir)
+
+- `common.yaml`: shared base for both devices (board, network/OTA/web, panel wiring, brightness), pulled in via `packages: base: !include common.yaml`
+- `obegraensad-clock.yaml`: main device (node `obegraensad-clock`): clock plus whatever the Worker asks for. `obegraensad-simple.yaml`: second device, clock and dimming only
+- `components/obegraensad_panel/`: display driver, canvas, LED mapping, scene transitions, brightness. **Read `NOTES.md` there before changing it** (bit-exact invariants, pins)
+- `components/worker_sync/`: non-blocking Worker polling over ESPAsyncTCP. **Read `NOTES.md` there before changing it** (WDT history, request budget)
+- `components/{tetris,snake,matrix_rain,life,maze,cube}/`: one animation each; static bitmaps live in the Worker, there is no `images.h` any more (images 9, 10, 8, 13, 14, 15). The header comment of each `.h` explains the rules; the display lambda in `obegraensad-clock.yaml` calls `id(<component id>).render(canvas)`. `life` uses `id: game_of_life` (the id `life` clashes with an ESPHome integration)
+- `sim/`: host simulator and golden test (`sim/README.md`). Try animation changes here before flashing
+- `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`, Durable Object state). Read `worker/AGENTS.md`
+- `climate/`: Go service `panel-climate` (desktop user unit, symlinked from `climate/panel-climate.service`): SwitchBot temp/humidity as drawing 12 every 15 min. README "Climate display"; meter MACs in `main.go`
+- `build.sh`: `esphome` wrapper with a shared build cache. `.env/`: uv venv with `esphome` (absolute paths: after moving the repo run `uv venv .env --python 3.12` + `uv pip install --python .env/bin/python esphome==<version>`; ESPHome ≥ 2026.11 needs Python ≥ 3.12)
+- `secrets.yaml` (gitignored, template `secrets.yaml.example`), `.esphome/` (build cache), `.device-builder*` (gitignored)
+
+The YAML loads components from the local path (`external_components: source: {type: local, path: components}`); don't reintroduce a `github://` source.
+
+## Commands
+
+Flashing the panel and deploying the Worker need no confirmation, but commit first, so what runs matches a commit.
+
+```bash
+./build.sh config  obegraensad-clock.yaml   # validate
+./build.sh compile obegraensad-clock.yaml   # build (~1 min cold)
+./build.sh run     obegraensad-clock.yaml   # build + OTA flash
+.env/bin/esphome logs obegraensad-clock.yaml --device obegraensad-clock.local
+sim/golden.sh                               # animations unchanged?
+cd worker && npx vitest run && npx wrangler deploy
+```
+
+Device: DHCP on the FritzBox (192.168.178.27 in Dec 2026), found via mDNS `obegraensad-clock.local` (no `use_address`); web UI on port 80. Decode a crash backtrace with `~/.platformio/packages/toolchain-xtensa/bin/xtensa-lx106-elf-addr2line -pfiaC -e .esphome/build/obegraensad-clock/.pioenvs/obegraensad-clock/firmware.elf <addr…>`. Show an image: `POST /set {"img":N,"ttl":S}` on the Worker (`ttl: 0` = until dismissed). The Device Builder is not a service; run `esphome-device-builder .` (its version history is disabled in `.device-builder-preferences.json` on purpose).
+
+## Rules for the firmware
+
+- Nothing may block the main loop: frames go out every 33 ms and the animations are timed by them. No `http_request`, no TLS on the device (details: `components/worker_sync/NOTES.md`).
+- Animations draw only from `render()`; games pause their `update()` after 1 s without `render()` and continue where they stopped.
+- Frames are resent every update on purpose (a glitched frame heals at once). Don't skip unchanged frames without a periodic resend.
+- Keep big constant tables and string literals out of components: on the ESP8266 `.rodata` sits in RAM (see the sine in `components/cube/cube.cpp`).
+- No `lib_deps`; ESPAsyncTCP comes in via `web_server`.
+- Image 11 (all white) is disabled: WiFi dropped while it was shown, probably LED current (unverified).
+
+## Git
+
+`origin` = `mikezter/clock-server` (not a fork). Until Nov 2026 the firmware lived in `mikezter/esphome-ikea-led-matrix` (archived fork of `phiten/...`) and the Worker in its own repo; both histories are merged here. Nothing to pull from any upstream or fork (`sascha-hemi` is deleted, `allenporter` only has the Frekvens driver). The Frekvens component was removed; recover it from history if needed.
