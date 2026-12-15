@@ -113,13 +113,15 @@ npx wrangler deploy
 
 ## Climate display
 
-`climate/` is `panel-climate`, a small Go service for a Linux box with Bluetooth. It reads two SwitchBot meters (living room, freezer) from their BLE advertisements via BlueZ, no pairing. Every 15 minutes it puts temperature and humidity on the panel for one minute, alternating between the meters every 15 s, then restores whatever was shown before.
+`climate/` is `panel-climate`, a small Go service for a Linux box with Bluetooth. It reads a SwitchBot meter (living room) from its BLE advertisements via BlueZ, no pairing, and the weather for Berlin 10243 from [Open-Meteo](https://open-meteo.com/) (no key, one request per show). Every 15 minutes it shows the panel for one minute, switching every 15 s between indoor temperature/humidity and the weather, then restores whatever was shown before.
 
-It needs no firmware support: the frame is rendered in Go and sent to the Worker as the free drawing (image 12). A dot bottom left marks which meter (1st or 2nd position), a dot bottom right means the value is over an hour old, and `--` means no reading yet.
+The weather frame is a pictogram on top (from the WMO weather code; sun or moon by `is_day`) and the current temperature below. A dot right of the number means it will be at least 1 °C warmer (top) or colder (bottom) in 3 hours; it is left out when the number is too wide (`-12°`). Pictograms and the 3×5 font live in `climate/weather-icons.json`, embedded by the Go service and shown on the Worker page `/weather`, where a tap puts any of them on the panel.
+
+It needs no firmware support: the frames are rendered in Go and sent to the Worker as the free drawing (image 12). A dot bottom right means the value is over an hour old, `--` means no reading yet. With several meters (`-sensors a,b`), a dot bottom left says which one. `-weather=false` turns the weather off, `-lat`/`-lon` move it.
 
 ```bash
 cd climate && go build -o panel-climate .
-./panel-climate -print                       # scan once, print frames, don't touch the panel
+./panel-climate -print                       # scan + fetch once, print icons and frames, don't touch the panel
 systemctl --user enable --now panel-climate  # unit: climate/panel-climate.service
 systemctl --user reload panel-climate        # show now
 ```

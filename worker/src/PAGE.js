@@ -52,7 +52,7 @@ export const PAGE = `<!doctype html>
   </div>
   <div class="grid" id="grid"></div>
   <div id="status"></div>
-  <p class="draw-link"><a href="/draw">🎨 Pixel editor</a></p>
+  <p class="draw-link"><a href="/draw">🎨 Pixel editor</a> · <a href="/weather">🌦️ Weather icons</a></p>
 <script>
   // image index -> label/icon. Matches your ESPHome globals:
   // 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery 8=matrix 9=tetris 10=snake

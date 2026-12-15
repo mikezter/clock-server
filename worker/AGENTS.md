@@ -11,6 +11,9 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 - **Worker** (`src/index.js`, deployed via wrangler) serves:
   - `GET /`        → control webpage with buttons (the `PAGE` constant)
   - `GET /draw`    → 16×16 pixel editor webpage (the `DRAW_PAGE` constant)
+  - `GET /weather` → weather pictograms of `panel-climate` as panel previews (`WEATHER_PAGE`); a tap sends
+    the frame via `POST /custom`. Imports `../climate/weather-icons.json`, the file the Go service embeds:
+    change icons there, then deploy the Worker and rebuild `panel-climate`
   - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>, transition?:<int>}`
   - `POST /reset`  → back to the clock immediately (device dismiss signal)
   - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns plain text:

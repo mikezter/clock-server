@@ -1,5 +1,6 @@
-// panel-climate: shows temperature and humidity from SwitchBot meters on the
-// Obegränsad panel for one minute every 15 minutes, alternating every 15 s.
+// panel-climate: shows temperature and humidity from SwitchBot meters and the
+// weather outside (Open-Meteo, see weather.go) on the Obegränsad panel for one
+// minute every 15 minutes, alternating every 15 s.
 //
 // The meters' BLE advertisements are read through BlueZ (D-Bus, no pairing).
 // The last good reading is cached; missing values show as "--". The frame goes
@@ -16,9 +17,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,14 +33,14 @@ import (
 
 var (
 	worker  = flag.String("worker", "https://clock-server.mikezter.workers.dev", "Worker base URL")
-	sensors = flag.String("sensors", "E0:A3:40:DB:F7:3C,D7:35:34:35:17:7E", "SwitchBot meter MACs; the n-th gets dot n bottom left (living room, freezer)")
+	sensors = flag.String("sensors", "E0:A3:40:DB:F7:3C", "SwitchBot meter MACs, comma-separated (living room); with several, the n-th gets dot n bottom left")
 	adapter = flag.String("adapter", "", "Bluetooth adapter, e.g. hci0 (default: the first one)")
 	every   = flag.Duration("every", 15*time.Minute, "show interval, aligned to the wall clock")
 	showFor = flag.Duration("show", time.Minute, "how long the values stay on the panel")
 	flip    = flag.Duration("flip", 15*time.Second, "switch to the next sensor this often while showing")
 	scanIv  = flag.Duration("scan-every", 5*time.Minute, "how often to listen for the meters")
 	scanFor = flag.Duration("scan-for", 30*time.Second, "max listening time per scan")
-	staleAt = flag.Duration("stale", time.Hour, "readings older than this get a dot bottom right")
+	staleAt = flag.Duration("stale", time.Hour, "readings and weather older than this get a dot bottom right")
 	print1  = flag.Bool("print", false, "scan once, print the frames, exit (does not touch the panel)")
 	token   = os.Getenv("PANEL_TOKEN") // optional X-Token for /set
 )
@@ -63,9 +66,18 @@ func main() {
 
 	if *print1 {
 		scan()
-		for i := range macs {
-			fmt.Println(macs[i])
-			for _, row := range frame(i) {
+		if *useWeather {
+			fetchWeather()
+		}
+		for _, name := range slices.Sorted(maps.Keys(icons)) {
+			fmt.Println(name)
+			for _, line := range icons[name] {
+				fmt.Println(strings.NewReplacer(".", " .", "#", " #").Replace(line))
+			}
+		}
+		for _, f := range frames() {
+			fmt.Println(f.name)
+			for _, row := range f.rows {
 				fmt.Println(strings.NewReplacer("0", " .", "1", " #").Replace(fmt.Sprintf("%016b", row)))
 			}
 		}
@@ -204,23 +216,6 @@ func parse(props map[string]dbus.Variant) (reading, bool) {
 
 // ---------- Rendering ----------
 
-var font = map[rune][]string{
-	'0': {"###", "#.#", "#.#", "#.#", "###"},
-	'1': {".#.", "##.", ".#.", ".#.", "###"},
-	'2': {"###", "..#", "###", "#..", "###"},
-	'3': {"###", "..#", ".##", "..#", "###"},
-	'4': {"#.#", "#.#", "###", "..#", "..#"},
-	'5': {"###", "#..", "###", "..#", "###"},
-	'6': {"###", "#..", "###", "#.#", "###"},
-	'7': {"###", "..#", ".#.", ".#.", ".#."},
-	'8': {"###", "#.#", "###", "#.#", "###"},
-	'9': {"###", "#.#", "###", "..#", "###"},
-	'-': {"...", "...", "###", "...", "..."},
-	'.': {".", ".", ".", ".", "#"},
-	'°': {"##", "##", "..", "..", ".."},
-	'%': {"#.#", "..#", ".#.", "#..", "#.#"},
-}
-
 func width(s string) int {
 	w := -1
 	for _, c := range s {
@@ -231,7 +226,11 @@ func width(s string) int {
 
 // text draws s centered horizontally, glyph top at row y.
 func text(rows *[16]uint16, s string, y int) {
-	x := (16 - width(s)) / 2
+	textAt(rows, s, (16-width(s))/2, y)
+}
+
+// textAt draws s with its left edge at column x, glyph top at row y.
+func textAt(rows *[16]uint16, s string, x, y int) {
 	for _, c := range s {
 		g := font[c]
 		for dy, line := range g {
@@ -245,8 +244,8 @@ func text(rows *[16]uint16, s string, y int) {
 	}
 }
 
-// frame renders sensor i: temperature on top, humidity below, dot i+1 of
-// the row bottom left says which sensor it is (every other pixel).
+// frame renders sensor i: temperature on top, humidity below; with several
+// sensors, dot i+1 of the row bottom left says which one (every other pixel).
 func frame(i int) [16]uint16 {
 	mu.Lock()
 	r, ok := last[macs[i]]
@@ -263,11 +262,33 @@ func frame(i int) [16]uint16 {
 	var rows [16]uint16
 	text(&rows, t, 2)
 	text(&rows, h, 9)
-	rows[15] |= 1 << (15 - 2*i)
+	if len(macs) > 1 {
+		rows[15] |= 1 << (15 - 2*i)
+	}
 	if ok && time.Since(r.at) > *staleAt {
 		rows[15] |= 1 // old value: one dot bottom right
 	}
 	return rows
+}
+
+type namedFrame struct {
+	name string
+	rows [16]uint16
+}
+
+// frames is what one show cycles through: each sensor, then the weather.
+func frames() []namedFrame {
+	var f []namedFrame
+	for i, m := range macs {
+		f = append(f, namedFrame{m, frame(i)})
+	}
+	mu.Lock()
+	w := wx
+	mu.Unlock()
+	if *useWeather && w != nil {
+		f = append(f, namedFrame{"weather", weatherFrame(*w)})
+	}
+	return f
 }
 
 // ---------- Worker ----------
@@ -315,7 +336,11 @@ func show() {
 		}
 	}
 
-	// Cycle through the sensors. Before each step make sure the panel still
+	if *useWeather {
+		fetchWeather()
+	}
+
+	// Cycle through the frames. Before each step make sure the panel still
 	// shows our last frame; if someone changed it (button, web page), stop.
 	mine := ""
 	for k := 0; time.Duration(k)**flip < *showFor; k++ {
@@ -325,7 +350,8 @@ func show() {
 				return
 			}
 		}
-		rows := frame(k % len(macs))
+		f := frames()
+		rows := f[k%len(f)].rows
 		if _, err := call("POST", "/custom", map[string]any{"rows": rows}); err != nil {
 			log.Print("worker: ", err)
 			if k == 0 {

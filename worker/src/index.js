@@ -12,6 +12,7 @@
 
 import { DRAW_PAGE } from "./DRAW_PAGE";
 import { PAGE } from "./PAGE";
+import { WEATHER_PAGE } from "./WEATHER_PAGE";
 import { IMAGES } from "./IMAGES";
 import { servePwaAsset } from "./PWA";
 import { DurableObject } from "cloudflare:workers";
@@ -142,6 +143,13 @@ export default {
     // --- Pixel drawing editor ---
     if (url.pathname === "/draw") {
       return new Response(DRAW_PAGE, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    // --- Weather pictograms of panel-climate ---
+    if (url.pathname === "/weather") {
+      return new Response(WEATHER_PAGE, {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
     }

@@ -95,7 +95,7 @@ describe("clock-server", () => {
 	});
 
 	it("serves the pages", async () => {
-		for (const p of ["/", "/draw"]) {
+		for (const p of ["/", "/draw", "/weather"]) {
 			const r = await SELF.fetch(BASE + p);
 			expect(r.status).toBe(200);
 			expect(r.headers.get("Content-Type")).toContain("text/html");
