@@ -1,6 +1,6 @@
 # clock-server
 
-ESPHome firmware for an IKEA OBEGRÄNSAD 16×16 LED panel on a Wemos D1 Mini (ESP8266), the Cloudflare Worker that tells it what to show, and a local climate service. User docs, image ids and hardware: `README.md`. Product idea and roadmap (partly outdated): `VISION.md`. Machine and network context lives outside the repo in `~/werkstatt` (card `projekte/clock-server.md`).
+ESPHome firmware for an IKEA OBEGRÄNSAD 16×16 LED panel on a Wemos D1 Mini (ESP8266), the Cloudflare Worker that tells it what to show, and a local climate service. User docs, image ids and hardware: `README.md`. Product idea and roadmap (partly outdated): `VISION.md`. Open hardware/firmware tasks: `TODO.md`. Machine and network context lives outside the repo in `~/werkstatt` (card `projekte/clock-server.md`).
 
 Load only what the task needs: this file, then the one note for the folder you touch.
 
