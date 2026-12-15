@@ -11,11 +11,13 @@
 
 substitutions:
   # Panel wiring and display timing (identical on both devices).
+  # HSPI layout on Wemos D1 Mini: D6=GPIO12 (latch), D5=GPIO14 (HSPI SCLK),
+  # D7=GPIO13 (HSPI MOSI), D2=GPIO4 (button), D1=GPIO5 (brightness PWM).
   latch_pin: GPIO12
-  clock_pin: GPIO4
-  data_pin: GPIO5
-  button_pin: GPIO13
-  brightness_pin: GPIO14
+  clock_pin: GPIO14
+  data_pin: GPIO13
+  button_pin: GPIO4
+  brightness_pin: GPIO5
   display_rotation: "90"
   # The animations (components/matrix_rain, tetris, snake, life, maze, cube) are timed
   # by the clock, not by frames; this only sets how often the panel redraws.
