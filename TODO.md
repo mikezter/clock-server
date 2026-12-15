@@ -2,34 +2,29 @@
 
 Open hardware and firmware tasks. Product ideas and the longer roadmap live in `VISION.md`.
 
-## Move the panel onto hardware SPI (ESP8266)
+## Move the panel onto hardware SPI (ESP8266) — DONE (Dec 2026)
 
-Today `write_frame_()` bit-bangs the 256 bits with `ISRInternalGPIOPin` and a 1 µs clock pulse per bit (`components/obegraensad_panel/obegraensad_panel.cpp`). The ESP8266's HSPI can only clock out on fixed pins, so this needs a rewire on the D1 Mini.
+Rewired the Wemos D1 Mini (4 wires moved on the D1 Mini side, Latch kept on `D6`/GPIO12) and added a selectable direct-register HSPI path (`spi: true`, `spi_frequency: 8MHz`, `pwm_sync_pin: ${brightness_pin}`) in `components/obegraensad_panel/`.
 
-**Rewire** (pin constraints: `components/obegraensad_panel/NOTES.md`, "Pins and SPI"):
-
-| Signal     | now            | with HSPI                                                     |
-|------------|----------------|---------------------------------------------------------------|
-| clock      | GPIO4 (D2)     | GPIO14 (D5, HSPI CLK)                                         |
-| data       | GPIO5 (D1)     | GPIO13 (D7, HSPI MOSI)                                        |
+| Signal     | old            | HSPI (now)                                                     |
+|------------|----------------|----------------------------------------------------------------|
+| clock      | GPIO4 (D2)     | GPIO14 (D5, HSPI SCLK)                                         |
+| data       | GPIO5 (D1)     | GPIO13 (D7, HSPI MOSI)                                         |
 | latch      | GPIO12 (D6)    | GPIO12 (D6, kept — direct HSPI registers leave MISO untouched) |
-| button     | GPIO13 (D7)    | GPIO4 (D2)                                                    |
-| brightness | GPIO14 (D5)    | GPIO5 (D1), still `esp8266_pwm` 300 Hz                        |
+| button     | GPIO13 (D7)    | GPIO4 (D2)                                                     |
+| brightness | GPIO14 (D5)    | GPIO5 (D1), still `esp8266_pwm` 300 Hz                         |
 
-Both devices share the wiring through `common.yaml`, so the simple device moves too.
+**Measured `write_frame_()` (5 × 10 s windows, `ESP.getCycleCount()`, 80 MHz CPU, zero loop warnings):**
 
-**Firmware:** drive HSPI directly (registers, or the Arduino core's `SPI` without `SPI.begin()` claiming GPIO12), LSB first, the 16 words as 32 bytes in the current order, then the latch pulse. No `lib_deps`. Keep the bit-bang path selectable until the SPI path is confirmed on the panel, and keep the output bit-exact (host test as described in NOTES.md, "Driver invariants"). Start at a low SPI clock (1 MHz) and raise it step by step; the panel's long ribbon and its driver chip limit how fast it can go.
+| Mode | min (µs) | avg (µs) | max (µs) | Speedup (min) | Notes |
+|------|---------:|---------:|---------:|--------------:|-------|
+| Bit-bang (old wiring) | 769.9 | 773.9 | 832.5 | 1.0× | RSSI -67 dB |
+| Bit-bang (new wiring) | 769.8 | 780.8 | 861.5 | 1.0× | RSSI -59 dB (antenna cleared) |
+| HSPI 1 MHz | 262.8 | 271.2 | 298.1 | 2.9× | Clean |
+| HSPI 4 MHz | 69.7 | 77.6 | 106.6 | 11.0× | Clean; brief 1-frame dimmed blip every 4–10 s |
+| **HSPI 8 MHz** | **37.6** | **47.8** | **64.7** | **20.5×** | **Locked in; 32 µs wire + 5.6 µs pack/latch** |
+| HSPI 16 MHz | 30.2 | 34.6 | 44.3 | — | Panel stays blank (3.3 V logic ceiling) |
 
-**Measure before and after** (same firmware build otherwise, same brightness levels):
+**Flicker finding & fix:** slowing `update_interval` to `2s` eliminated the dimmed flicker completely, proving glitches only happened when a 300 Hz PWM edge on `EN` landed inside the 38 µs transfer window (never while SPI is idle). Aligning each dimmed transfer to the quiet window right after an `EN` edge (`pwm_sync_pin: GPIO5`, +15 µs settle) eliminated the flicker at full 30 fps (`33ms`) with no extra hardware.
 
-1. Time of `write_frame_()`: `ESP.getCycleCount()` around the call, log min/avg/max every 10 s. Baseline first, on the current wiring.
-2. Loop time and the "took a long time" warnings in `esphome logs`.
-3. Glitches at partial brightness (stage 5 and 20): wrong pixels per minute on a static image and on the clock, counted by eye or on video. Same at full brightness as control.
-4. Optional, if a logic analyser is at hand: clock/latch edges against the PWM edges.
-
-**What we expect:**
-
-- Shift-out drops from several hundred µs (bit-bang, about 1.3–2 µs per bit) to roughly 30–40 µs at 8 MHz, plus the latch. The CPU gains about 1–1.5 % at 30 fps: not noticeable on its own.
-- Fewer glitches from WiFi interrupts landing mid-frame, because the window is 10–20× shorter and HSPI keeps clocking during an interrupt (only the latch remains a CPU write).
-- No help for the partial-brightness flicker if the PWM-coupling hypothesis in `VISION.md` ("Flicker and brightness PWM") is right; steeper, faster clock edges could even make it worse. If the flicker stays unchanged after the switch, that supports the hypothesis and points at the RC fixes listed there.
-- The real gain is headroom: a plane in ~35 µs is the precondition for BCM grey levels (`VISION.md`, "Grey levels"). Even with SPI the ESP8266 stays tight for that because of WiFi jitter, so this is also a test of how far the D1 Mini can go before moving to an ESP32.
+**Next step:** BCM grey levels on this exact wiring (`VISION.md`, "Grey levels") — at 8 MHz (32 µs background shift into the double-buffered shift registers) an `IRAM_ATTR` Timer1 ISR replacing `esp8266_pwm` has >10× headroom for a 333 µs LSB slot (4-bit @ 200 Hz).

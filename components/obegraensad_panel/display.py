@@ -63,7 +63,7 @@ CONFIG_SCHEMA = cv.All(
             # registers so GPIO12 (D6) stays free for latch_pin.
             cv.Optional(CONF_SPI, default=False): cv.boolean,
             cv.Optional(CONF_SPI_FREQUENCY, default="1MHz"): cv.All(
-                cv.frequency, cv.Range(min=50000, max=20000000)
+                cv.frequency, cv.Range(min=50000, max=8000000)
             ),
             # Log write_frame_() min/avg/max duration every 10 s.
             cv.Optional(CONF_LOG_TIMING, default=False): cv.boolean,

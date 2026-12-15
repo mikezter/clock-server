@@ -40,6 +40,9 @@ display:
     latch_pin: ${latch_pin}
     clock_pin: ${clock_pin}
     data_pin: ${data_pin}
+    spi: true
+    spi_frequency: 8MHz
+    pwm_sync_pin: ${brightness_pin}
     update_interval: ${display_update_interval}
     lambda: |-
       auto now = id(ntp_time).now();
