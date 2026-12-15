@@ -80,6 +80,38 @@ describe("clock-server", () => {
 			const r = await SELF.fetch(BASE + p);
 			expect(r.status).toBe(200);
 			expect(r.headers.get("Content-Type")).toContain("text/html");
+			const html = await r.text();
+			expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
+			expect(html).toContain('navigator.serviceWorker.register("/sw.js")');
+		}
+	});
+
+	it("serves PWA manifest, service worker, and icons", async () => {
+		const m = await SELF.fetch(BASE + "/manifest.webmanifest");
+		expect(m.status).toBe(200);
+		expect(m.headers.get("Content-Type")).toContain("application/manifest+json");
+		const manifest = await m.json();
+		expect(manifest.display).toBe("standalone");
+		expect(manifest.start_url).toBe("/");
+		expect(manifest.icons.some((i) => i.sizes === "192x192")).toBe(true);
+		expect(manifest.icons.some((i) => i.sizes === "512x512")).toBe(true);
+
+		const sw = await SELF.fetch(BASE + "/sw.js");
+		expect(sw.status).toBe(200);
+		expect(sw.headers.get("Content-Type")).toContain("application/javascript");
+		expect(await sw.text()).toContain('addEventListener("fetch"');
+
+		const svg = await SELF.fetch(BASE + "/icon.svg");
+		expect(svg.status).toBe(200);
+		expect(svg.headers.get("Content-Type")).toContain("image/svg+xml");
+
+		for (const icon of ["/icon-180.png", "/icon-192.png", "/icon-512.png"]) {
+			const r = await SELF.fetch(BASE + icon);
+			expect(r.status).toBe(200);
+			expect(r.headers.get("Content-Type")).toBe("image/png");
+			const bytes = new Uint8Array(await r.arrayBuffer());
+			// PNG magic header
+			expect(Array.from(bytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
 		}
 	});
 });

@@ -12,6 +12,7 @@
 import { DRAW_PAGE } from "./DRAW_PAGE";
 import { PAGE } from "./PAGE";
 import { IMAGES } from "./IMAGES";
+import { servePwaAsset } from "./PWA";
 import { DurableObject } from "cloudflare:workers";
 
 const DEFAULT_IMG = 0;      // 0 = clock mode (what we revert to)
@@ -127,6 +128,12 @@ export default {
       return new Response(DRAW_PAGE, {
         headers: { "Content-Type": "text/html; charset=utf-8" },
       });
+    }
+
+    // --- PWA manifest, service worker, icons ---
+    if (request.method === "GET") {
+      const pwa = servePwaAsset(url.pathname);
+      if (pwa) return pwa;
     }
 
     if (url.pathname === "/custom" && request.method === "GET") {

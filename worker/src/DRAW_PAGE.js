@@ -2,7 +2,15 @@ export const DRAW_PAGE = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Obegränsad">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
 <title>Obegränsad Pixel Editor</title>
 <style>
   :root { --bg:#0e1116; --card:#171c24; --line:#262e3a; --txt:#e6edf3;
@@ -23,8 +31,12 @@ export const DRAW_PAGE = `<!doctype html>
   html, body { background:var(--bg); }
   body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
          color:var(--txt); min-height:100vh;
-         display:flex; flex-direction:column; align-items:center; padding:12px 16px 24px; }
-  h1 { font-size:17px; font-weight:600; margin:0 0 2px; }
+         display:flex; flex-direction:column; align-items:center;
+         padding:calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+  .head { display:flex; align-items:center; gap:10px; margin:0 0 2px; }
+  .head a { color:var(--muted); text-decoration:none; font-size:13px; }
+  .head a:hover { color:var(--txt); }
+  h1 { font-size:17px; font-weight:600; margin:0; }
   p.sub { color:var(--muted); margin:0 0 10px; font-size:12px; text-align:center; }
 
   #panel { display:grid;
@@ -61,7 +73,7 @@ export const DRAW_PAGE = `<!doctype html>
 </style>
 </head>
 <body>
-  <h1>Pixel Editor · 16×16</h1>
+  <div class="head"><a href="/">← Control</a><h1>Pixel Editor · 16×16</h1></div>
   <p class="sub">Tap or drag to paint · start on a lit pixel to erase</p>
 
   <div id="panel"></div>
@@ -209,6 +221,10 @@ export const DRAW_PAGE = `<!doctype html>
   }
 
   render();
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
 </script>
 </body>
 </html>`;
