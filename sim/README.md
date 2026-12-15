@@ -41,7 +41,8 @@ during a brightness-dip transition.
   time (the games pause themselves while not drawn, as on the device); once
   per frame the shown scene is rendered into a canvas, and a scene change
   runs the panel's own transition code (`--transition dissolve|wipe|fall|dip`
-  forces a kind, `--no-transitions` turns them off). Intervals default to the
+  forces a kind, `wipe-left` … `fall-bottom` also its direction, where the new
+  picture comes from; `--no-transitions` turns them off). Intervals default to the
   values in `obegraensad-clock.yaml` (`--interval tetris=50` overrides).
   A new animation: add its directory to `ANIMS` in `host/Makefile` and an
   entry in `g_anims` in `host/main.cpp`.

@@ -124,7 +124,7 @@ display:
     # Everything lands in the panel's logical canvas: the clock via the font,
     # the animations via render(), Worker bitmaps via set_bitmap(). set_scene()
     # names what is shown; a change starts a transition (dissolve, wipe, fall
-    # or brightness dip, at random).
+    # or brightness dip): the one the Worker asked for, else at random.
     lambda: |-
       auto &canvas = id(panel).canvas();
       if (!id(worker).showing()) {
@@ -151,4 +151,4 @@ display:
         }
       }
       // 0 = clock; the drawing (12) counts as a new scene with each revision.
-      id(panel).set_scene(id(worker).scene());
+      id(panel).set_scene(id(worker).scene(), id(worker).transition());

@@ -182,6 +182,17 @@ export const DRAW_PAGE = `<!doctype html>
     });
   };
 
+  // The transition chosen on the control page (stored there in localStorage).
+  function drawTransition() {
+    try {
+      const t = JSON.parse(localStorage.getItem("transition") || "null");
+      if (!t || !(t.k >= 1 && t.k <= 4)) return 0;
+      return t.k * 4 + (t.k === 2 || t.k === 3 ? t.d : 0);
+    } catch (e) {
+      return 0;
+    }
+  }
+
   document.getElementById("send").onclick = async () => {
     const rows = grid.map(row => {
       let word = 0;
@@ -195,7 +206,8 @@ export const DRAW_PAGE = `<!doctype html>
       const r = await fetch("/custom", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows }),
+        // Same transition as chosen on the control page (kind * 4 + direction).
+        body: JSON.stringify({ rows, transition: drawTransition() }),
       });
       b.textContent = r.ok ? "Sent ✓" : "Error " + r.status;
     } catch (e) {

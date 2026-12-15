@@ -32,6 +32,13 @@ export const PAGE = `<!doctype html>
   .clock { grid-column:1 / -1; background:transparent; }
   #status { margin-top:20px; font-size:13px; color:var(--muted); min-height:18px; }
   .draw-link { margin-top:16px; font-size:13px; color:var(--muted); }
+  .trans { width:100%; max-width:380px; margin:0 0 16px; display:flex; flex-direction:column; gap:8px; }
+  .chips { display:flex; gap:6px; }
+  .chips button { flex:1; flex-direction:row; justify-content:center; padding:8px 4px; font-size:13px;
+                  border-radius:10px; color:var(--muted); }
+  .chips button.on { border-color:var(--accent); color:var(--txt); }
+  .chips button:disabled { opacity:.35; cursor:default; }
+  .chips button:disabled:hover { border-color:var(--line); }
   .draw-link a { color:var(--accent); text-decoration:none; }
   .draw-link a:hover { text-decoration:underline; }
 </style>
@@ -39,6 +46,10 @@ export const PAGE = `<!doctype html>
 <body>
   <h1>Obegränsad Display</h1>
   <p class="sub">Tap to push to the clock · reverts after 60s</p>
+  <div class="trans">
+    <div class="chips" id="kinds"></div>
+    <div class="chips" id="dirs"></div>
+  </div>
   <div class="grid" id="grid"></div>
   <div id="status"></div>
   <p class="draw-link"><a href="/draw">🎨 Pixel editor</a></p>
@@ -64,6 +75,39 @@ export const PAGE = `<!doctype html>
   const grid = document.getElementById("grid");
   const status = document.getElementById("status");
 
+  // Transition into the image, sent as kind * 4 + direction (0 = random).
+  // Directions say where the new picture comes from; only wipe and fall have one.
+  const KINDS = [
+    { k:0, lbl:"Random" }, { k:1, lbl:"Dissolve" }, { k:2, lbl:"Wipe", dir:true },
+    { k:3, lbl:"Fall", dir:true }, { k:4, lbl:"Dip" },
+  ];
+  const DIRS = [ { d:0, lbl:"←" }, { d:1, lbl:"↑" }, { d:2, lbl:"→" }, { d:3, lbl:"↓" } ];
+  const trans = JSON.parse(localStorage.getItem("transition") || '{"k":0,"d":1}');
+  const kindBtns = KINDS.map(item => chip("kinds", item.lbl, () => { trans.k = item.k; showTrans(); }));
+  const dirBtns = DIRS.map(item => chip("dirs", item.lbl, () => { trans.d = item.d; showTrans(); }));
+  function chip(row, lbl, onclick) {
+    const b = document.createElement("button");
+    b.textContent = lbl;
+    b.onclick = onclick;
+    document.getElementById(row).appendChild(b);
+    return b;
+  }
+  function showTrans() {
+    localStorage.setItem("transition", JSON.stringify(trans));
+    const directed = !!(KINDS.find(i => i.k === trans.k) || {}).dir;
+    kindBtns.forEach((b, i) => b.classList.toggle("on", KINDS[i].k === trans.k));
+    dirBtns.forEach((b, i) => {
+      b.disabled = !directed;
+      b.classList.toggle("on", directed && DIRS[i].d === trans.d);
+    });
+  }
+  function transitionCode() {
+    const kind = KINDS.find(i => i.k === trans.k);
+    if (!kind || kind.k === 0) return 0;
+    return kind.k * 4 + (kind.dir ? trans.d : 0);
+  }
+  showTrans();
+
   IMAGES.forEach(item => {
     const b = document.createElement("button");
     b.innerHTML = '<span class="ico">'+item.ico+'</span><span class="lbl">'+item.lbl+'</span>';
@@ -83,7 +127,7 @@ export const PAGE = `<!doctype html>
       const r = await fetch("/set", {
         method:"POST",
         headers:{ "Content-Type":"application/json" },
-        body: JSON.stringify({ img, ttl }),
+        body: JSON.stringify({ img, ttl, transition: transitionCode() }),
       });
       if (!r.ok) throw new Error(r.status);
       status.textContent = label + " sent ✓" + (ttl>0 ? " (reverts in "+ttl+"s)" : "");

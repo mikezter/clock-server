@@ -12,11 +12,16 @@ namespace obegraensad_panel {
 // cutting. The new scene keeps running underneath (an animation does not wait
 // for the transition); apply() mixes the old picture into it each frame.
 //
-// Kinds, picked at random per change:
+// Kinds, picked at random per change unless the Worker names one:
 //   DISSOLVE  pixel by pixel in a random order
 //   WIPE      a lit scan bar sweeps across, new picture behind it
-//   FALL      the old picture drops out of the bottom, the new one drops in
+//   FALL      the old picture drops out, the new one drops in after it
 //   DIP       the brightness dips to dark and back, swap in the middle
+// WIPE and FALL have a direction: where the new picture comes from
+// (0 left, 1 top, 2 right, 3 bottom). At random, WIPE takes any direction
+// and FALL always comes from the top.
+// The Worker names a transition as one number, kind * 4 + direction
+// (0 = random); start_coded() takes it.
 // Everything works on whole rows and bit masks, the same for every bit plane,
 // so it keeps working when the canvas gets more planes (BCM).
 // Free of ESPHome dependencies: time and randomness are passed in, so the
@@ -28,8 +33,13 @@ class Transition {
   // Start from `from` (what is on the panel now) at time `now` (ms).
   // `random` picks the kind and its variant.
   void start(const Canvas &from, uint32_t now, uint32_t random);
-  // Start a given kind (simulator and tests).
+  // Start a given kind (simulator and tests); the direction as at random.
   void start(const Canvas &from, uint32_t now, uint32_t random, Kind kind);
+  // Start a given kind from direction `dir` (0 left, 1 top, 2 right, 3 bottom).
+  void start(const Canvas &from, uint32_t now, uint32_t random, Kind kind, uint8_t dir);
+  // Start the Worker's transition code (kind * 4 + direction); 0 or an
+  // unknown code picks at random.
+  void start_coded(const Canvas &from, uint32_t now, uint32_t random, uint8_t code);
   bool active() const { return this->kind_ != Kind::NONE; }
   Kind kind() const { return this->kind_; }
 
@@ -43,7 +53,7 @@ class Transition {
  protected:
   Canvas from_{};
   Kind kind_{Kind::NONE};
-  uint8_t variant_{0};
+  uint8_t dir_{0};  // WIPE/FALL: where the new picture comes from
   uint32_t start_{0};
   uint32_t seed_{0};
 };

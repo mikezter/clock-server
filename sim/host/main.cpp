@@ -15,7 +15,8 @@
 //           --scene SPEC [--scene SPEC ...]
 //
 // KIND forces one transition kind: dissolve, wipe, fall, dip (default: random
-// like the device). During a DIP the frame line ends in "@<0..255>", the
+// like the device); wipe and fall take a direction, where the new picture
+// comes from: wipe-left, wipe-top, wipe-right, wipe-bottom, fall-left, ... During a DIP the frame line ends in "@<0..255>", the
 // brightness factor.
 //
 // SPEC is NAME:SECONDS, where NAME is an animation (rain, tetris, snake, ...),
@@ -157,6 +158,7 @@ int main(int argc, char **argv) {
   uint32_t frame_ms = 33;
   bool transitions = true;
   int forced_kind = -1;
+  int forced_dir = -1;  // -1: as at random
   int32_t start = parse_time("12:34:00");
   for (auto &a : g_anims)
     if (a.polling != nullptr)
@@ -181,12 +183,24 @@ int main(int argc, char **argv) {
       transitions = false;
     } else if (a == "--transition") {
       static const char *const NAMES[] = {"dissolve", "wipe", "fall", "dip"};
+      static const char *const DIRS[] = {"left", "top", "right", "bottom"};
       std::string v = value();
+      std::string kind = v, dir;
+      size_t dash = v.find('-');
+      if (dash != std::string::npos) {
+        kind = v.substr(0, dash);
+        dir = v.substr(dash + 1);
+      }
       for (int k = 0; k < 4; k++)
-        if (v == NAMES[k])
+        if (kind == NAMES[k])
           forced_kind = k + 1;  // Transition::Kind, NONE = 0
-      if (forced_kind < 0)
-        die("--transition needs dissolve, wipe, fall or dip, got %s", v.c_str());
+      for (int d = 0; d < 4; d++)
+        if (dir == DIRS[d])
+          forced_dir = d;
+      const bool directed = forced_kind == 2 || forced_kind == 3;
+      if (forced_kind < 0 || (!dir.empty() && (!directed || forced_dir < 0)))
+        die("--transition needs dissolve, wipe[-DIR], fall[-DIR] or dip (DIR: left, top, right, bottom), got %s",
+            v.c_str());
     } else if (a == "--frame-ms") {
       frame_ms = (uint32_t) atoi(value());
     } else if (a == "--interval") {
@@ -246,7 +260,9 @@ int main(int argc, char **argv) {
       }
       if (changed && transitions) {
         uint32_t r = esphome::random_uint32();
-        if (forced_kind > 0) {
+        if (forced_kind > 0 && forced_dir >= 0) {
+          transition.start(shown, t, r, (Transition::Kind) forced_kind, (uint8_t) forced_dir);
+        } else if (forced_kind > 0) {
           transition.start(shown, t, r, (Transition::Kind) forced_kind);
         } else {
           transition.start(shown, t, r);

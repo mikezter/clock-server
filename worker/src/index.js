@@ -2,8 +2,9 @@
 //
 // Routes:
 //   GET  /        -> control webpage with buttons
-//   POST /set     -> set the displayed image  body: {img: <int>, ttl: <seconds>}
-//   GET  /state   -> device polls this; returns {img: <int>} honoring expiry
+//   POST /set     -> set the displayed image  body: {img: <int>, ttl: <seconds>, transition?: <int>}
+//   GET  /state   -> device polls this; returns "<img>", "12 <rev>" or, with a
+//                    chosen transition, "<img> <rev> <transition>", honoring expiry
 //
 // State lives in one SQLite-backed Durable Object (class Panel, binding PANEL):
 // reads are strongly consistent, unlike KV (up to ~60 s stale across edges).
@@ -19,22 +20,31 @@ const DEFAULT_IMG = 0;      // 0 = clock mode (what we revert to)
 const DEFAULT_TTL = 60;     // seconds an image stays before reverting
 const CUSTOM_IMG = 12;      // image index of the free drawing
 
+// Transition into the new image: kind * 4 + direction, 0 = random (the
+// firmware picks). Kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions (where
+// the new picture comes from, wipe and fall only) 0 left, 1 top, 2 right,
+// 3 bottom. Anything else counts as random.
+const MAX_TRANSITION = 4 * 4 + 3;
+const transitionOf = (v) => (Number.isInteger(v) && v >= 0 && v <= MAX_TRANSITION ? v : 0);
+
 // One panel = one Durable Object. Storage uses the synchronous KV API of the
 // SQLite backend (the only backend on the Workers Free plan). No timers or
 // open I/O, so the object is hibernation-eligible between requests and only
 // the few ms per request count as duration.
 export class Panel extends DurableObject {
-  // Current image index, honoring expiry (0 = clock).
-  getImg() {
+  // Current image index and its transition, honoring expiry (0 = clock,
+  // reached with a random transition).
+  getState() {
     const s = this.ctx.storage.kv.get("state");
-    if (!s) return DEFAULT_IMG;
-    if (s.expiresAt && Date.now() >= s.expiresAt) return DEFAULT_IMG;
-    return s.img;
+    if (!s) return { img: DEFAULT_IMG, transition: 0 };
+    if (s.expiresAt && Date.now() >= s.expiresAt) return { img: DEFAULT_IMG, transition: 0 };
+    return { img: s.img, transition: s.transition ?? 0 };
   }
 
   // ttl <= 0 means "stay forever until changed".
-  setImg(img, ttl) {
+  setImg(img, ttl, transition = 0) {
     const state = { img, expiresAt: ttl > 0 ? Date.now() + ttl * 1000 : null };
+    if (transition) state.transition = transition;
     this.ctx.storage.kv.put("state", state);
     return state;
   }
@@ -53,10 +63,12 @@ export class Panel extends DurableObject {
   }
 
   // Store the drawing and show it, in one synchronous (atomic) step.
-  setCustom(rows) {
+  setCustom(rows, transition = 0) {
     this.ctx.storage.kv.put("custom_img", rows);
     this.ctx.storage.kv.put("custom_rev", this.getRev() + 1);
-    this.ctx.storage.kv.put("state", { img: CUSTOM_IMG, expiresAt: null });
+    const state = { img: CUSTOM_IMG, expiresAt: null };
+    if (transition) state.transition = transition;
+    this.ctx.storage.kv.put("state", state);
   }
 }
 
@@ -76,11 +88,15 @@ export default {
 
     // --- Device polls here ---
     if (url.pathname === "/state") {
-      const img = await panel.getImg();
-      // Plain integer keeps ESP8266 parsing trivial. For the free drawing the
+      const { img, transition } = await panel.getState();
+      // Plain integers keep ESP8266 parsing trivial. For the free drawing the
       // drawing's revision follows ("12 7"): the device refetches /img/12 only
-      // when it changes. 
-      const body = img === CUSTOM_IMG ? `${img} ${await panel.getRev()}` : String(img);
+      // when it changes. A chosen transition comes third ("3 0 9"; the
+      // revision is 0 for anything but 12); firmware without transitions
+      // ignores it.
+      const rev = img === CUSTOM_IMG ? await panel.getRev() : 0;
+      let body = img === CUSTOM_IMG ? `${img} ${rev}` : String(img);
+      if (transition) body = `${img} ${rev} ${transition}`;
       return new Response(body, {
         headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...cors },
       });
@@ -103,7 +119,7 @@ export default {
       }
       const img = Number.isInteger(body.img) ? body.img : DEFAULT_IMG;
       const ttl = Number.isInteger(body.ttl) ? body.ttl : DEFAULT_TTL;
-      const state = await panel.setImg(img, ttl);
+      const state = await panel.setImg(img, ttl, transitionOf(body.transition));
       return new Response(JSON.stringify(state), {
         headers: { "Content-Type": "application/json", ...cors },
       });
@@ -154,7 +170,7 @@ export default {
       if (!Array.isArray(rows) || rows.length !== 16 || !rows.every(v => Number.isInteger(v) && v >= 0 && v <= 65535)) {
         return new Response("rows must be 16 integers 0–65535", { status: 400, headers: cors });
       }
-      await panel.setCustom(rows);
+      await panel.setCustom(rows, transitionOf(body.transition));
       return new Response(JSON.stringify({ ok: true }), {
         headers: { "Content-Type": "application/json", ...cors },
       });

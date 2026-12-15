@@ -66,6 +66,7 @@ uint32_t WorkerSync::scene() const {
 void WorkerSync::dismiss() {
   this->showing_ = false;
   this->image_ = 0;
+  this->transition_ = 0;
   this->need_fetch_ = false;
   this->epoch_++;  // a /state answer already on its way may still name the old image
   this->reset_pending_ = true;
@@ -258,34 +259,40 @@ void WorkerSync::finish_(bool ok) {
 }
 
 void WorkerSync::on_state_(const std::string &body) {
-  int v, rev;
-  parse_state(body, v, rev);
+  int v, rev, t;
+  parse_state(body, v, rev, t);
+  const uint8_t transition = (t > 0 && t < 256) ? (uint8_t) t : 0;
   const bool was_showing = this->showing_;
   const int was_image = this->image_;
   if (v == 0) {
     this->showing_ = false;
     this->image_ = 0;
+    this->transition_ = transition;
     this->need_fetch_ = false;
   } else if (v <= this->max_image_ && this->is_animation_(v)) {
     this->wanted_id_ = v;
     this->image_ = v;
+    this->transition_ = transition;
     this->showing_ = true;
     this->need_fetch_ = false;
   } else if (this->is_bitmap_(v)) {
     // Library images never change; the drawing does, with its revision.
     this->wanted_id_ = v;
     this->wanted_rev_ = rev;
+    this->wanted_transition_ = transition;  // applies once the bitmap is there
     this->need_fetch_ = v != this->loaded_id_ || (v == DRAWING && rev != this->loaded_rev_);
     if (this->need_fetch_) {
       this->fetch_tries_ = 0;
       this->next_fetch_ = millis();
     } else {
       this->image_ = v;
+      this->transition_ = transition;
       this->showing_ = true;
     }
   }  // anything else: keep what is shown
   if (this->showing_ != was_showing || this->image_ != was_image)
-    ESP_LOGD(TAG, "Showing %s %d", this->showing_ ? "image" : "clock", this->image_);
+    ESP_LOGD(TAG, "Showing %s %d (transition %u)", this->showing_ ? "image" : "clock", this->image_,
+             this->transition_);
 }
 
 void WorkerSync::on_image_(const std::string &body) {
@@ -303,6 +310,7 @@ void WorkerSync::on_image_(const std::string &body) {
   this->loaded_id_ = this->wanted_id_;
   this->loaded_rev_ = this->wanted_rev_;
   this->image_ = this->wanted_id_;
+  this->transition_ = this->wanted_transition_;
   this->showing_ = true;
   this->need_fetch_ = false;
   ESP_LOGD(TAG, "Showing bitmap %d (rev %d)", this->image_, this->loaded_rev_);

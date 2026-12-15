@@ -54,8 +54,9 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void set_bitmap(const uint16_t *rows) { this->screen_.load_rows(rows); }
   // Name what this frame shows (e.g. the image id, 0 = clock). When it
   // differs from the previous frame's, a transition starts from the picture
-  // that was on the panel. The first call only records it.
-  void set_scene(uint32_t key);
+  // that was on the panel. The first call only records it. `transition` is
+  // the Worker's transition code (kind * 4 + direction, 0 = random).
+  void set_scene(uint32_t key, uint8_t transition = 0);
 
   // Base brightness 0..1 from the brightness number (0 = off).
   void set_brightness(float level);

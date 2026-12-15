@@ -26,7 +26,8 @@ namespace worker_sync {
 //
 // One request at a time (two TCP sessions at once are not needed and cost
 // heap):
-//   every poll_interval   GET /state -> "<image>" or "12 <revision>"
+//   every poll_interval   GET /state -> "<image>" or "12 <revision>",
+//                         maybe followed by a transition code"
 //   if that names a bitmap it does not have yet (or a new revision of the
 //   drawing, 12)          GET /img/<id>, retried twice 300 ms apart
 //   dismiss()             POST /reset, retried up to three times; the clock
@@ -60,6 +61,9 @@ class WorkerSync : public Component {
   // A key that changes whenever the picture's source changes (0 = clock);
   // for the panel's set_scene().
   uint32_t scene() const;
+  // The transition the Worker asked for into what is shown now (kind * 4 +
+  // direction, 0 = random); for the panel's set_scene().
+  uint8_t transition() const { return this->transition_; }
 
   // Back to the clock now, and tell the Worker (POST /reset).
   void dismiss();
@@ -93,10 +97,12 @@ class WorkerSync : public Component {
   uint16_t rows_[16]{};
   int loaded_id_{0};
   int loaded_rev_{-1};
+  uint8_t transition_{0};
 
   // Wanted (from the last /state)
   int wanted_id_{0};
   int wanted_rev_{0};
+  uint8_t wanted_transition_{0};
   bool need_fetch_{false};
   uint8_t fetch_tries_{0};
   uint32_t next_fetch_{0};

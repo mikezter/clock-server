@@ -46,7 +46,7 @@ void ObegraensadPanel::dump_config() {
   LOG_UPDATE_INTERVAL(this);
 }
 
-void ObegraensadPanel::set_scene(uint32_t key) {
+void ObegraensadPanel::set_scene(uint32_t key, uint8_t transition) {
   if (!this->has_scene_) {
     this->has_scene_ = true;
     this->scene_ = key;
@@ -56,7 +56,7 @@ void ObegraensadPanel::set_scene(uint32_t key) {
     return;
   this->scene_ = key;
   if (this->transitions_)
-    this->transition_.start(this->shown_, millis(), random_uint32());
+    this->transition_.start_coded(this->shown_, millis(), random_uint32(), transition);
 }
 
 void ObegraensadPanel::set_brightness(float level) {

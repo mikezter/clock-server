@@ -25,6 +25,25 @@ describe("clock-server", () => {
 		expect(await text("/state")).toBe("0");
 	});
 
+	it("/set with a transition names it in /state, until the image expires", async () => {
+		const now = Date.now();
+		const r = await post("/set", { img: 3, ttl: 60, transition: 9 });
+		expect((await r.json()).transition).toBe(9);
+		expect(await text("/state")).toBe("3 0 9");
+		const realNow = Date.now;
+		Date.now = () => now + 61_000;
+		try {
+			expect(await text("/state")).toBe("0");
+		} finally {
+			Date.now = realNow;
+		}
+		// unknown codes count as random
+		await post("/set", { img: 4, ttl: 0, transition: 99 });
+		expect(await text("/state")).toBe("4");
+		await post("/custom", { rows: new Array(16).fill(1), transition: 14 });
+		expect(await text("/state")).toMatch(/^12 \d+ 14$/);
+	});
+
 	it("an expired image reverts to the clock", async () => {
 		const now = Date.now();
 		await post("/set", { img: 5, ttl: 60 });

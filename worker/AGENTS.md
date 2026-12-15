@@ -11,16 +11,21 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 - **Worker** (`src/index.js`, deployed via wrangler) serves:
   - `GET /`        → control webpage with buttons (the `PAGE` constant)
   - `GET /draw`    → 16×16 pixel editor webpage (the `DRAW_PAGE` constant)
-  - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>}`
+  - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>, transition?:<int>}`
   - `POST /reset`  → back to the clock immediately (device dismiss signal)
-  - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns a plain-text integer
+  - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns plain text:
+    `"<img>"`, `"12 <rev>"`, or with a chosen transition `"<img> <rev> <transition>"` (rev 0 except for 12)
+  - Transition code (`transitionOf()` in `src/index.js`, `Transition::start_coded()` in the firmware):
+    `kind * 4 + direction`, 0 = random; kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions, where the new
+    picture comes from (wipe and fall only): 0 left, 1 top, 2 right, 3 bottom. Expiry/reset → `"0"` (random).
+    Chosen in `PAGE.js` (localStorage `transition`), also sent by the pixel editor with `/custom`.
   - `GET /img/<id>` → 16 newline-separated uint16 rows (MSB = leftmost pixel): ids 1..7
     from `src/IMAGES.js` (taken from the firmware's old images.h), id 12 = the free
     drawing; 404 otherwise. The device fetches the bitmap for the id it got from `/state`.
   - `GET/POST /custom` → read / store the free drawing (POST also switches to image 12)
 - **Durable Object** `Panel` (binding `PANEL`, one instance `getByName("default")`,
   SQLite backend: the only DO backend on Workers Free). Stores `state`
-  `{img, expiresAt}` and `custom_img` (16 rows) via `ctx.storage.kv`.
+  `{img, expiresAt, transition?}` and `custom_img` (16 rows) via `ctx.storage.kv`.
   Strongly consistent, unlike the KV namespace used before (old namespace
   `8e8eb8dbe0504f03a12626e460cdfcda` still exists, unbound). Auto-revert is
   server-side: when ttl elapses, `/state` returns 0 (clock mode).

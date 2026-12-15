@@ -96,15 +96,22 @@ static inline bool http_parse(const std::string &raw, int &status, std::string &
   }
 }
 
-// GET /state body: "<image>" or "12 <revision>" (the drawing).
-static inline void parse_state(const std::string &body, int &image, int &revision) {
+// GET /state body: "<image>" or "12 <revision>" (the drawing), optionally
+// followed by a transition code: "<image> <revision> <transition>".
+static inline void parse_state(const std::string &body, int &image, int &revision, int &transition) {
   image = 0;
   revision = 0;
+  transition = 0;
   const char *p = body.c_str();
   char *end;
   image = (int) strtol(p, &end, 10);
-  if (end != p)
-    revision = (int) strtol(end, nullptr, 10);
+  if (end == p)
+    return;
+  p = end;
+  revision = (int) strtol(p, &end, 10);
+  if (end == p)
+    return;
+  transition = (int) strtol(end, nullptr, 10);
 }
 
 // GET /img/<id> body: 16 newline-separated rows (decimal, MSB = leftmost pixel).
