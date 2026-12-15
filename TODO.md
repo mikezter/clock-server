@@ -10,11 +10,11 @@ Today `write_frame_()` bit-bangs the 256 bits with `ISRInternalGPIOPin` and a 1 
 
 | Signal     | now            | with HSPI                                                     |
 |------------|----------------|---------------------------------------------------------------|
-| clock      | GPIO4 (D1)     | GPIO14 (D5, HSPI CLK)                                         |
-| data       | GPIO5 (D2)     | GPIO13 (D7, HSPI MOSI)                                        |
-| latch      | GPIO12 (D6)    | GPIO12 if MISO stays unclaimed, else GPIO15 (D8, boot pin, pulled low: fine for a latch) |
-| button     | GPIO13 (D7)    | GPIO4 (D1)                                                    |
-| brightness | GPIO14 (D5)    | GPIO5 (D2), still `esp8266_pwm` 300 Hz                        |
+| clock      | GPIO4 (D2)     | GPIO14 (D5, HSPI CLK)                                         |
+| data       | GPIO5 (D1)     | GPIO13 (D7, HSPI MOSI)                                        |
+| latch      | GPIO12 (D6)    | GPIO12 (D6, kept — direct HSPI registers leave MISO untouched) |
+| button     | GPIO13 (D7)    | GPIO4 (D2)                                                    |
+| brightness | GPIO14 (D5)    | GPIO5 (D1), still `esp8266_pwm` 300 Hz                        |
 
 Both devices share the wiring through `common.yaml`, so the simple device moves too.
 

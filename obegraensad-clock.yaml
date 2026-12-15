@@ -121,6 +121,8 @@ display:
     latch_pin: ${latch_pin}
     clock_pin: ${clock_pin}
     data_pin: ${data_pin}
+    spi: false
+    log_timing: true
     update_interval: ${display_update_interval}
     # Everything lands in the panel's logical canvas: the clock via the font,
     # the animations via render(), Worker bitmaps via set_bitmap(). set_scene()

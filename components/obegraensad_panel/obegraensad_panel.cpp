@@ -1,5 +1,9 @@
 #include "obegraensad_panel.h"
 
+#ifdef USE_ESP8266
+#include <Arduino.h>
+#endif
+
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
@@ -23,15 +27,45 @@ static int quarter_turns(display::DisplayRotation rotation) {
   }
 }
 
+void ObegraensadPanel::setup_hspi_() {
+#ifdef USE_ESP8266
+  // Mux ONLY GPIO14 (HSPI SCLK) and GPIO13 (HSPI MOSI) to the HSPI peripheral.
+  // GPIO12 (D6, HSPI MISO) is intentionally left as a normal GPIO so latch_pin_
+  // keeps working without moving to boot-strapping pin D8 (GPIO15).
+  pinMode(14, SPECIAL);
+  pinMode(13, SPECIAL);
+
+  // Exact 50%-duty-cycle divider from 80 MHz peripheral clock:
+  //   f = ESP8266_CLOCK / ((pre + 1) * (n + 1)), with n = 1 (/2), h = 0, l = 1.
+  // Gives exact frequencies for 500 kHz, 1 MHz, 2 MHz, 4 MHz, 5 MHz, 8 MHz.
+  uint32_t half_div = (ESP8266_CLOCK / 2u) / this->spi_frequency_;
+  uint32_t pre = (half_div > 0u) ? (half_div - 1u) : 0u;
+  if (pre > SPICLKDIVPRE)
+    pre = SPICLKDIVPRE;
+
+  GPMUX &= ~(1u << 9);  // Use divided 80 MHz clock, not sysclk
+  SPI1CLK = (pre << SPICLKDIVPRE_S) | (1u << SPICLKCN_S) | (0u << SPICLKCH_S) | (1u << SPICLKCL_S);
+  SPI1C = SPICWBO;        // LSB first within each byte
+  SPI1C1 = 0;
+  SPI1P &= ~(1u << 29);   // CPOL = 0 (idle clock LOW, SPI Mode 0)
+  SPI1U = SPIUMOSI | SPIUSSE;  // TX only (no MISO/duplex), CPHA = 0, little-endian bytes
+  SPI1U1 = (255u << SPILMOSI);  // 256 bits = 32 bytes in a single FIFO burst
+#endif
+}
+
 void ObegraensadPanel::setup() {
   this->latch_pin_->setup();
-  this->clock_pin_->setup();
-  this->data_pin_->setup();
   this->latch_ = this->latch_pin_->to_isr();
-  this->clock_ = this->clock_pin_->to_isr();
-  this->data_ = this->data_pin_->to_isr();
   this->latch_.digital_write(false);
-  this->clock_.digital_write(false);
+  if (this->use_spi_) {
+    this->setup_hspi_();
+  } else {
+    this->clock_pin_->setup();
+    this->data_pin_->setup();
+    this->clock_ = this->clock_pin_->to_isr();
+    this->data_ = this->data_pin_->to_isr();
+    this->clock_.digital_write(false);
+  }
   build_perm(quarter_turns(this->panel_rotation_), this->bitmap_perm_);
 }
 
@@ -40,6 +74,12 @@ void ObegraensadPanel::dump_config() {
   ESP_LOGCONFIG(TAG, "  Panel rotation: %d°", quarter_turns(this->panel_rotation_) * 90);
   ESP_LOGCONFIG(TAG, "  Transitions: %s", YESNO(this->transitions_));
   ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
+  if (this->use_spi_) {
+    ESP_LOGCONFIG(TAG, "  Transfer: HSPI (%u Hz)", this->spi_frequency_);
+  } else {
+    ESP_LOGCONFIG(TAG, "  Transfer: bit-bang");
+  }
+  ESP_LOGCONFIG(TAG, "  Log timing: %s", YESNO(this->log_timing_));
   LOG_PIN("  Latch Pin: ", this->latch_pin_);
   LOG_PIN("  Clock Pin: ", this->clock_pin_);
   LOG_PIN("  Data Pin: ", this->data_pin_);
@@ -102,7 +142,7 @@ void HOT ObegraensadPanel::draw_absolute_pixel_internal(int x, int y, Color colo
   this->screen_.set(x, y, color.is_on() ? Canvas::FULL : 0);
 }
 
-void HOT ObegraensadPanel::write_frame_() {
+void HOT ObegraensadPanel::write_frame_bitbang_() {
   for (uint16_t word : this->frame_) {
     for (int bit = 0; bit < 16; bit++) {
       this->data_.digital_write(word & 0x01);
@@ -115,6 +155,68 @@ void HOT ObegraensadPanel::write_frame_() {
   this->latch_.digital_write(true);
   delayMicroseconds(1);
   this->latch_.digital_write(false);
+}
+
+void HOT ObegraensadPanel::write_frame_hspi_() {
+#ifdef USE_ESP8266
+  while (SPI1CMD & SPIBUSY) {
+  }
+  uint32_t words[8];
+  pack_frame_words(this->frame_, words);
+  volatile uint32_t *fifo = &SPI1W0;
+  for (int i = 0; i < 8; i++)
+    fifo[i] = words[i];
+  __sync_synchronize();
+  SPI1CMD |= SPIBUSY;
+  while (SPI1CMD & SPIBUSY) {
+  }
+  this->latch_.digital_write(true);
+  delayMicroseconds(1);
+  this->latch_.digital_write(false);
+#else
+  this->write_frame_bitbang_();
+#endif
+}
+
+void HOT ObegraensadPanel::write_frame_() {
+#ifdef USE_ESP8266
+  uint32_t t0 = this->log_timing_ ? ESP.getCycleCount() : 0;
+#endif
+  if (this->use_spi_) {
+    this->write_frame_hspi_();
+  } else {
+    this->write_frame_bitbang_();
+  }
+#ifdef USE_ESP8266
+  if (this->log_timing_) {
+    uint32_t cycles = ESP.getCycleCount() - t0;
+    if (this->timing_count_ == 0) {
+      this->timing_start_ms_ = millis();
+      this->timing_min_cycles_ = cycles;
+      this->timing_max_cycles_ = cycles;
+      this->timing_sum_cycles_ = cycles;
+    } else {
+      if (cycles < this->timing_min_cycles_)
+        this->timing_min_cycles_ = cycles;
+      if (cycles > this->timing_max_cycles_)
+        this->timing_max_cycles_ = cycles;
+      this->timing_sum_cycles_ += cycles;
+    }
+    this->timing_count_++;
+    uint32_t now = millis();
+    if (now - this->timing_start_ms_ >= 10000u) {
+      uint32_t mhz = ESP.getCpuFreqMHz();
+      uint32_t avg_cycles = static_cast<uint32_t>(this->timing_sum_cycles_ / this->timing_count_);
+      uint32_t min_d = (this->timing_min_cycles_ * 10u) / mhz;
+      uint32_t avg_d = (avg_cycles * 10u) / mhz;
+      uint32_t max_d = (this->timing_max_cycles_ * 10u) / mhz;
+      ESP_LOGI(TAG, "write_frame (%s): n=%u min=%u.%u avg=%u.%u max=%u.%u us",
+               this->use_spi_ ? "hspi" : "bitbang", this->timing_count_,
+               min_d / 10u, min_d % 10u, avg_d / 10u, avg_d % 10u, max_d / 10u, max_d % 10u);
+      this->timing_count_ = 0;
+    }
+  }
+#endif
 }
 
 }  // namespace obegraensad_panel
