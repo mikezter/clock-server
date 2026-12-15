@@ -11,7 +11,7 @@ Load only what the task needs: this file, then the one note for the folder you t
 - `components/obegraensad_panel/`: display driver, canvas, LED mapping, scene transitions, brightness. **Read `NOTES.md` there before changing it** (bit-exact invariants, pins)
 - `components/worker_sync/`: non-blocking Worker polling over ESPAsyncTCP. **Read `NOTES.md` there before changing it** (WDT history, request budget)
 - `components/{tetris,snake,matrix_rain,life,maze,cube}/`: one animation each; static bitmaps live in the Worker, there is no `images.h` any more (images 9, 10, 8, 13, 14, 15). The header comment of each `.h` explains the rules; the display lambda in `obegraensad-clock.yaml` calls `id(<component id>).render(canvas)`. `life` uses `id: game_of_life` (the id `life` clashes with an ESPHome integration)
-- `sim/`: host simulator and golden test (`sim/README.md`). Try animation changes here before flashing
+- `sim/`: host simulator (C++ `animsim` from the real components, Go tools `sources`/`view`; `make -C sim`) and golden test (`sim/README.md`). Try animation changes here before flashing
 - `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`, Durable Object state). Read `worker/AGENTS.md`
 - `climate/`: Go service `panel-climate` (desktop user unit, symlinked from `climate/panel-climate.service`): SwitchBot temp/humidity as drawing 12 every 15 min. README "Climate display"; meter MACs in `main.go`
 - `build.sh`: `esphome` wrapper with a shared build cache. `.env/`: uv venv with `esphome` (absolute paths: after moving the repo run `uv venv .env --python 3.12` + `uv pip install --python .env/bin/python esphome==<version>`; ESPHome ≥ 2026.11 needs Python ≥ 3.12)
