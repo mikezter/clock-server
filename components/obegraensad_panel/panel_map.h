@@ -86,5 +86,15 @@ static inline void rows_to_frame(const uint8_t *perm, const uint16_t *rows, uint
   }
 }
 
+// Pack the 16x16-bit frame into 8 little-endian 32-bit words for ESP8266 HSPI
+// FIFO registers SPI1W0..SPI1W7 (SPIUWRBYO=0, SPICWBO=1: word 0..7, byte 0..3,
+// bit 0..7 -> bit-identical to shifting frame[0..15] LSB-first). Explicit
+// packing avoids unaligned 32-bit loads on Xtensa.
+static inline void pack_frame_words(const uint16_t *frame, uint32_t *words) {
+  for (int i = 0; i < 8; i++) {
+    words[i] = static_cast<uint32_t>(frame[2 * i]) | (static_cast<uint32_t>(frame[2 * i + 1]) << 16);
+  }
+}
+
 }  // namespace obegraensad_panel
 }  // namespace esphome

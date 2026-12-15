@@ -53,13 +53,13 @@ Images expire on the Worker (TTL), then the panel goes back to the clock.
 - Wemos D1 Mini (ESP8266)
 - Five wires to the panel's controller board:
 
-| Panel signal | GPIO | |
-|--------------|------|---|
-| Latch | 12 | frame commit |
-| Clock | 4 | serial clock |
-| Data | 5 | serial data |
-| Enable / brightness | 14 | PWM, inverted, 300 Hz |
-| Button | 13 | input, pull-up, inverted |
+| Panel signal | GPIO | Wemos D1 Mini | |
+|--------------|------|---------------|---|
+| Latch (`CLA`) | 12 | `D6` | frame commit (kept free of MISO via direct HSPI regs) |
+| Clock (`CLK`) | 14 | `D5` | HSPI SCLK (8 MHz) |
+| Data (`IN`) | 13 | `D7` | HSPI MOSI |
+| Enable / brightness (`EN`) | 5 | `D1` | PWM, inverted, 300 Hz (+ `pwm_sync_pin`) |
+| Button | 4 | `D2` | input, pull-up, inverted |
 
 The LEDs are spaced about twice as far apart vertically as horizontally, so bitmaps are drawn squat. The pixel editor previews with the real spacing.
 
@@ -89,8 +89,11 @@ display:
   - platform: obegraensad_panel
     rotation: 90
     latch_pin: 12
-    clock_pin: 4
-    data_pin: 5
+    clock_pin: 14
+    data_pin: 13
+    spi: true
+    spi_frequency: 8MHz
+    pwm_sync_pin: 5
 ```
 
 `obegraensad-simple.yaml` is a complete minimal example.
@@ -132,14 +135,11 @@ Note: a meter that is connected to the SwitchBot app stops advertising meanwhile
 
 ## The driver
 
-`components/obegraensad_panel` is a native ESPHome `DisplayBuffer` (rewritten Nov 2026, no Adafruit GFX, no `lib_deps`). The frame is 16 × `uint16_t` already in shift-out order; the shift-out writes GPIO registers directly instead of going through Arduino `digitalWrite`. A frame is sent every 33 ms even if unchanged, so a glitched frame is fixed right away. The rewrite was verified on the host to produce bit-identical pin writes to the old driver.
-
-Possible next step: hardware SPI (mode 0, LSB first, latch after 32 bytes). On the ESP8266 that needs rewiring to clock GPIO14 / data GPIO13; on an ESP32 any pins work.
+`components/obegraensad_panel` is a native ESPHome `DisplayBuffer` (rewritten Nov 2026, no Adafruit GFX, no `lib_deps`). The frame is 16 × `uint16_t` (32 bytes) already in shift-out order. On ESP8266 (`spi: true`, `spi_frequency: 8MHz`), direct HSPI register writes send all 256 bits in a single uninterrupted 32-byte FIFO burst (~38 µs, ~20× faster than bit-banging) without `SPI.begin()` claiming `GPIO12` (Latch). `pwm_sync_pin` aligns each dimmed shift-out into a quiet window right after a 300 Hz PWM edge, eliminating partial-brightness flicker at 30 fps. Bit-bang (`spi: false`) stays available as a fallback. A frame is sent every 33 ms even if unchanged, so a glitched frame heals at once.
 
 ## Known limitations
 
 - **Never block the main loop:** the Worker sync is the non-blocking `components/worker_sync` (ESPAsyncTCP), not ESPHome's `http_request`, which waits inside the main loop and froze the animations on every poll. One HTTP request at a time (heap).
-- **Flicker at partial brightness:** 300 Hz PWM is the best found (1 kHz and 5 kHz were worse); some remains.
 - **No auth yet:** `/set` can be gated by an optional `TOKEN` secret (`X-Token` header), currently unused.
 - **Polling, not push:** up to 2 s delay (~1 s on average). MQTT remains an option for push and many panels; see `VISION.md`.
 
