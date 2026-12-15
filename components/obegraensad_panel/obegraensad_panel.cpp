@@ -43,15 +43,25 @@ void ObegraensadPanel::setup_hspi_() {
   SPI1U1 = (255u << SPILMOSI) | (255u << SPILMISO);  // 256 bits in one FIFO burst
 
   // Exact 50%-duty-cycle divider from 80 MHz peripheral clock:
-  //   f = ESP8266_CLOCK / ((pre + 1) * (n + 1)), with n = 3 (/4), h = 1, l = 3.
-  // Exact for 500 kHz, 1 MHz, 2 MHz, 4 MHz, 5 MHz, 10 MHz.
-  uint32_t qdiv = (ESP8266_CLOCK / 4u) / this->spi_frequency_;
-  uint32_t pre = (qdiv > 0u) ? (qdiv - 1u) : 0u;
-  if (pre > SPICLKDIVPRE)
-    pre = SPICLKDIVPRE;
+  //   f = ESP8266_CLOCK / ((pre + 1) * (n + 1)), with l = n, h = (n + 1)/2 - 1.
+  // For total divisor <= 64 (e.g. 2, 4, 5, 8 MHz) use pre = 0 and exact n;
+  // for lower frequencies (e.g. 1 MHz, 500 kHz) use n = 3 (/4) + pre.
+  uint32_t total = ESP8266_CLOCK / this->spi_frequency_;
+  uint32_t pre = 0;
+  uint32_t n = 3;
+  if (total >= 4u && total <= 64u) {
+    n = total - 1u;
+  } else {
+    uint32_t qdiv = total / 4u;
+    pre = (qdiv > 0u) ? (qdiv - 1u) : 0u;
+    if (pre > SPICLKDIVPRE)
+      pre = SPICLKDIVPRE;
+    n = 3u;
+  }
+  uint32_t h = ((n + 1u) / 2u) - 1u;
 
   GPMUX &= ~(1u << 9);  // Use divided 80 MHz clock, not sysclk
-  SPI1CLK = (pre << SPICLKDIVPRE_S) | (3u << SPICLKCN_S) | (1u << SPICLKCH_S) | (3u << SPICLKCL_S);
+  SPI1CLK = (pre << SPICLKDIVPRE_S) | (n << SPICLKCN_S) | (h << SPICLKCH_S) | (n << SPICLKCL_S);
 #endif
 }
 

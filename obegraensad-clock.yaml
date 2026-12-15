@@ -122,7 +122,7 @@ display:
     clock_pin: ${clock_pin}
     data_pin: ${data_pin}
     spi: true
-    spi_frequency: 1MHz
+    spi_frequency: 4MHz
     log_timing: true
     update_interval: ${display_update_interval}
     # Everything lands in the panel's logical canvas: the clock via the font,
