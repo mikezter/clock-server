@@ -122,7 +122,7 @@ display:
     clock_pin: ${clock_pin}
     data_pin: ${data_pin}
     spi: true
-    spi_frequency: 8MHz
+    spi_frequency: 16MHz
     pwm_sync_pin: ${brightness_pin}
     log_timing: true
     update_interval: ${display_update_interval}
