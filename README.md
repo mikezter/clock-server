@@ -41,8 +41,9 @@ Image ids, as returned by the Worker's `GET /state`:
 | 11 | All white: disabled, WiFi dropped while it was shown | — |
 | 12 | Free drawing from the pixel editor | Worker (Durable Object) |
 | 13–15 | Game of Life, maze, cube | firmware (`components/life/`, `maze/`, `cube/`) |
+| 16 | Current weather ("Weather now" on the control page, drawn by the Worker from Open-Meteo) | Worker (Durable Object) |
 
-Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; image 12 is refetched when its revision changes.
+Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; images 12 and 16 are refetched when their revision changes.
 
 Images expire on the Worker (TTL), then the panel goes back to the clock.
 

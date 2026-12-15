@@ -26,10 +26,10 @@ namespace worker_sync {
 //
 // One request at a time (two TCP sessions at once are not needed and cost
 // heap):
-//   every poll_interval   GET /state -> "<image>" or "12 <revision>",
-//                         maybe followed by a transition code"
+//   every poll_interval   GET /state -> "<image>" or "<image> <revision>",
+//                         maybe followed by a transition code
 //   if that names a bitmap it does not have yet (or a new revision of the
-//   drawing, 12)          GET /img/<id>, retried twice 300 ms apart
+//   drawing 12 or the weather 16)  GET /img/<id>, retried twice 300 ms apart
 //   dismiss()             POST /reset, retried up to three times; the clock
 //                         shows at once, and /state answers that were
 //                         already on the way are ignored
@@ -56,7 +56,7 @@ class WorkerSync : public Component {
   int image() const { return this->image_; }
   // The current bitmap (16 rows, MSB = leftmost) when image() is a bitmap.
   const uint16_t *rows() const { return this->rows_; }
-  // Revision of the loaded drawing (image 12).
+  // Revision of the loaded bitmap (changes for the drawing 12 and the weather 16; 0 otherwise).
   int revision() const { return this->loaded_rev_; }
   // A key that changes whenever the picture's source changes (0 = clock);
   // for the panel's set_scene().

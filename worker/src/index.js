@@ -21,6 +21,7 @@ import { DurableObject } from "cloudflare:workers";
 const DEFAULT_IMG = 0;      // 0 = clock mode (what we revert to)
 const DEFAULT_TTL = 60;     // seconds an image stays before reverting
 const CUSTOM_IMG = 12;      // image index of the free drawing
+const WEATHER_IMG = 16;     // image index of the current weather (POST /weather-now)
 
 // Transition into the new image: kind * 4 + direction, 0 = random (the
 // firmware picks). Kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions (where
@@ -65,13 +66,27 @@ export class Panel extends DurableObject {
   }
 
   // Store the drawing and show it, in one synchronous (atomic) step.
-  // ttl > 0: back to the clock after that many seconds.
-  setCustom(rows, transition = 0, ttl = 0) {
+  setCustom(rows, transition = 0) {
     this.ctx.storage.kv.put("custom_img", rows);
     this.ctx.storage.kv.put("custom_rev", this.getRev() + 1);
-    const state = { img: CUSTOM_IMG, expiresAt: ttl > 0 ? Date.now() + ttl * 1000 : null };
+    const state = { img: CUSTOM_IMG, expiresAt: null };
     if (transition) state.transition = transition;
     this.ctx.storage.kv.put("state", state);
+  }
+
+  // The weather frame has its own slot (16), so it leaves the drawing alone.
+  getWeather() {
+    return this.ctx.storage.kv.get("weather_img") ?? new Array(16).fill(0);
+  }
+
+  getWeatherRev() {
+    return this.ctx.storage.kv.get("weather_rev") ?? 0;
+  }
+
+  setWeather(rows, transition, ttl) {
+    this.ctx.storage.kv.put("weather_img", rows);
+    this.ctx.storage.kv.put("weather_rev", this.getWeatherRev() + 1);
+    this.setImg(WEATHER_IMG, ttl, transition);
   }
 }
 
@@ -97,8 +112,9 @@ export default {
       // when it changes. A chosen transition comes third ("3 0 9"; the
       // revision is 0 for anything but 12); firmware without transitions
       // ignores it.
-      const rev = img === CUSTOM_IMG ? await panel.getRev() : 0;
-      let body = img === CUSTOM_IMG ? `${img} ${rev}` : String(img);
+      // The weather (16) carries its revision the same way.
+      const rev = img === CUSTOM_IMG ? await panel.getRev() : img === WEATHER_IMG ? await panel.getWeatherRev() : 0;
+      let body = img === CUSTOM_IMG || img === WEATHER_IMG ? `${img} ${rev}` : String(img);
       if (transition) body = `${img} ${rev} ${transition}`;
       return new Response(body, {
         headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...cors },
@@ -186,7 +202,7 @@ export default {
       });
     }
 
-    // --- Current weather (Open-Meteo) as the drawing, for DEFAULT_TTL ---
+    // --- Current weather (Open-Meteo) as image 16, for DEFAULT_TTL ---
     if (url.pathname === "/weather-now" && request.method === "POST") {
       let body = {};
       try {
@@ -199,7 +215,7 @@ export default {
         return new Response("weather: " + e.message, { status: 502, headers: cors });
       }
       const rows = weatherFrame(w);
-      await panel.setCustom(rows, transitionOf(body.transition), DEFAULT_TTL);
+      await panel.setWeather(rows, transitionOf(body.transition), DEFAULT_TTL);
       return new Response(JSON.stringify({ ok: true, temp: w.temp, code: w.code, rows }), {
         headers: { "Content-Type": "application/json", ...cors },
       });
@@ -210,11 +226,11 @@ export default {
     const m = url.pathname.match(/^\/img\/(\d+)$/);
     if (m && request.method === "GET") {
       const id = Number(m[1]);
-      const rows = id === CUSTOM_IMG ? await panel.getCustom() : IMAGES[id];
+      const rows = id === CUSTOM_IMG ? await panel.getCustom() : id === WEATHER_IMG ? await panel.getWeather() : IMAGES[id];
       if (!rows) return new Response("not found", { status: 404, headers: cors });
       return new Response(rows.join("\n"), {
-        // Library images never change; the drawing (12) does.
-        headers: { "Content-Type": "text/plain", "Cache-Control": id === CUSTOM_IMG ? "no-store" : "public, max-age=3600", ...cors },
+        // Library images never change; the drawing (12) and the weather (16) do.
+        headers: { "Content-Type": "text/plain", "Cache-Control": id === CUSTOM_IMG || id === WEATHER_IMG ? "no-store" : "public, max-age=3600", ...cors },
       });
     }
 

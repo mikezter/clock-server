@@ -96,7 +96,7 @@ static inline bool http_parse(const std::string &raw, int &status, std::string &
   }
 }
 
-// GET /state body: "<image>" or "12 <revision>" (the drawing), optionally
+// GET /state body: "<image>" or "<image> <revision>" (drawing 12, weather 16), optionally
 // followed by a transition code: "<image> <revision> <transition>".
 static inline void parse_state(const std::string &body, int &image, int &revision, int &transition) {
   image = 0;

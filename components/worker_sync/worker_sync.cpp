@@ -16,7 +16,6 @@ namespace worker_sync {
 
 static const char *const TAG = "worker_sync";
 
-static constexpr int DRAWING = 12;                     // the free drawing: refetched per revision
 static constexpr uint32_t RETRY_MS = 300;              // between /img attempts
 static constexpr uint8_t IMAGE_TRIES = 3;              // first try + two retries
 static constexpr uint8_t RESET_TRIES = 3;
@@ -58,8 +57,9 @@ bool WorkerSync::is_bitmap_(int id) const {
 uint32_t WorkerSync::scene() const {
   if (!this->showing_)
     return 0;
-  if (this->image_ == DRAWING)
-    return DRAWING + ((uint32_t) this->loaded_rev_ << 8);
+  // Bitmaps that change (drawing 12, weather 16) are a new scene per revision.
+  if (this->image_ == this->loaded_id_)
+    return (uint32_t) this->image_ + ((uint32_t) this->loaded_rev_ << 8);
   return (uint32_t) this->image_;
 }
 
@@ -276,11 +276,12 @@ void WorkerSync::on_state_(const std::string &body) {
     this->showing_ = true;
     this->need_fetch_ = false;
   } else if (this->is_bitmap_(v)) {
-    // Library images never change; the drawing does, with its revision.
+    // Library images never change (revision 0); the drawing (12) and the
+    // weather (16) do, with their revision.
     this->wanted_id_ = v;
     this->wanted_rev_ = rev;
     this->wanted_transition_ = transition;  // applies once the bitmap is there
-    this->need_fetch_ = v != this->loaded_id_ || (v == DRAWING && rev != this->loaded_rev_);
+    this->need_fetch_ = v != this->loaded_id_ || rev != this->loaded_rev_;
     if (this->need_fetch_) {
       this->fetch_tries_ = 0;
       this->next_fetch_ = millis();

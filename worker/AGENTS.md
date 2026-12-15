@@ -17,18 +17,18 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
   - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>, transition?:<int>}`
   - `POST /reset`  → back to the clock immediately (device dismiss signal)
   - `POST /weather-now` → body `{transition?}`: the Worker fetches Open-Meteo (Berlin, like `panel-climate`'s
-    defaults) and shows the frame as the drawing (12) for 60 s, then the clock. Drawing logic in
-    `src/weather.js`, a copy of `weatherFrame()` in `climate/weather.go` (no stale dot). Overwrites the
-    stored drawing. Button "Weather now" on `/`
+    defaults) and shows the frame as image 16 (own slot `weather_img`/`weather_rev`, the drawing stays)
+    for 60 s, then the clock. Drawing logic in `src/weather.js`, a copy of `weatherFrame()` in
+    `climate/weather.go` (no stale dot). Button "Weather now" on `/`
   - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns plain text:
-    `"<img>"`, `"12 <rev>"`, or with a chosen transition `"<img> <rev> <transition>"` (rev 0 except for 12)
+    `"<img>"`, `"12 <rev>"`/`"16 <rev>"`, or with a chosen transition `"<img> <rev> <transition>"` (rev 0 except for 12 and 16)
   - Transition code (`transitionOf()` in `src/index.js`, `Transition::start_coded()` in the firmware):
     `kind * 4 + direction`, 0 = random; kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions, where the new
     picture comes from (wipe and fall only): 0 left, 1 top, 2 right, 3 bottom. Expiry/reset → `"0"` (random).
     Chosen in `PAGE.js` (localStorage `transition`), also sent by the pixel editor with `/custom`.
   - `GET /img/<id>` → 16 newline-separated uint16 rows (MSB = leftmost pixel): ids 1..7
     from `src/IMAGES.js` (taken from the firmware's old images.h), id 12 = the free
-    drawing; 404 otherwise. The device fetches the bitmap for the id it got from `/state`.
+    drawing, id 16 = the weather; 404 otherwise. The device fetches the bitmap for the id it got from `/state`.
   - `GET/POST /custom` → read / store the free drawing (POST also switches to image 12)
 - **Durable Object** `Panel` (binding `PANEL`, one instance `getByName("default")`,
   SQLite backend: the only DO backend on Workers Free). Stores `state`
@@ -48,7 +48,7 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
   response itself (Content-Length or chunked), so keep responses small and plain.
 - Image indices: 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery (bitmaps
   from the Worker), 8=matrix 9=tetris 10=snake 13=life 14=maze 15=cube (animations in the
-  firmware), 11=all white (disabled), 12=free drawing. The physical button dismisses a shown image (POST /reset) or
+  firmware), 11=all white (disabled), 12=free drawing, 16=weather (bitmap from the Worker). The physical button dismisses a shown image (POST /reset) or
   steps the brightness.
 
 ## Pixel editor (DRAW_PAGE)

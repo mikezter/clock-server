@@ -73,9 +73,10 @@ worker_sync:
   # Worker request and one Durable Object request; 2 s = 43,200 a day of the
   # 100,000/day each on Workers Free (1 s would leave too little for the rest).
   poll_interval: 2s
-  # 0 = clock, 1..7 and 12 = bitmap from the Worker, the ids below =
-  # animations in the firmware, 11 = all white (disabled: WiFi dropped).
-  max_image: 15
+  # 0 = clock, 1..7, 12 (drawing) and 16 (weather) = bitmap from the Worker,
+  # the ids below = animations in the firmware, 11 = all white (disabled:
+  # WiFi dropped).
+  max_image: 16
   animations: [8, 9, 10, 13, 14, 15]
   disabled: [11]
 
@@ -145,10 +146,10 @@ display:
           case 14: id(demo_maze).render(canvas);    break;
           case 15: id(demo_cube).render(canvas);    break;
           default:
-            // bitmap from the Worker (1..7, 12)
+            // bitmap from the Worker (1..7, 12, 16)
             id(panel).set_bitmap(id(worker).rows());
             break;
         }
       }
-      // 0 = clock; the drawing (12) counts as a new scene with each revision.
+      // 0 = clock; drawing (12) and weather (16) are a new scene with each revision.
       id(panel).set_scene(id(worker).scene(), id(worker).transition());

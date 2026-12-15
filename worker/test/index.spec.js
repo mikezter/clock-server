@@ -87,7 +87,9 @@ describe("clock-server", () => {
 		}
 	});
 
-	it("POST /weather-now shows the current weather as the drawing for 60 s", async () => {
+	it("POST /weather-now shows the current weather as image 16 for 60 s, the drawing stays", async () => {
+		const drawing = new Array(16).fill(7);
+		await post("/custom", { rows: drawing });
 		const om = { current: { temperature_2m: 3.4, weather_code: 61, is_day: 1 }, hourly: { temperature_2m: [3.4, 4, 5, 6] } };
 		fetchMock.activate();
 		fetchMock.disableNetConnect();
@@ -102,7 +104,9 @@ describe("clock-server", () => {
 		} finally {
 			fetchMock.deactivate();
 		}
-		expect(await text("/state")).toMatch(/^12 \d+ 9$/);
+		expect(await text("/state")).toBe("16 1 9");
+		expect((await text("/img/16")).split("\n").map(Number)).toEqual(weatherFrame({ temp: 3.4, in3h: 6, code: 61, day: true }));
+		expect(await text("/custom")).toBe(drawing.join("\n"));
 		const realNow = Date.now;
 		Date.now = () => now + 61_000;
 		try {
