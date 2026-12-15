@@ -35,21 +35,23 @@ void ObegraensadPanel::setup_hspi_() {
   pinMode(14, SPECIAL);
   pinMode(13, SPECIAL);
 
+  // Configure control registers before SPI1CLK, matching Arduino SPI.cpp order.
+  SPI1C = SPICWBO;             // LSB first within each byte
+  SPI1C1 = 0;
+  SPI1P &= ~(1u << 29);        // CPOL = 0 (idle clock LOW, SPI Mode 0)
+  SPI1U = SPIUMOSI | SPIUDUPLEX | SPIUSSE;  // CPHA = 0, little-endian bytes
+  SPI1U1 = (255u << SPILMOSI) | (255u << SPILMISO);  // 256 bits in one FIFO burst
+
   // Exact 50%-duty-cycle divider from 80 MHz peripheral clock:
-  //   f = ESP8266_CLOCK / ((pre + 1) * (n + 1)), with n = 1 (/2), h = 0, l = 1.
-  // Gives exact frequencies for 500 kHz, 1 MHz, 2 MHz, 4 MHz, 5 MHz, 8 MHz.
-  uint32_t half_div = (ESP8266_CLOCK / 2u) / this->spi_frequency_;
-  uint32_t pre = (half_div > 0u) ? (half_div - 1u) : 0u;
+  //   f = ESP8266_CLOCK / ((pre + 1) * (n + 1)), with n = 3 (/4), h = 1, l = 3.
+  // Exact for 500 kHz, 1 MHz, 2 MHz, 4 MHz, 5 MHz, 10 MHz.
+  uint32_t qdiv = (ESP8266_CLOCK / 4u) / this->spi_frequency_;
+  uint32_t pre = (qdiv > 0u) ? (qdiv - 1u) : 0u;
   if (pre > SPICLKDIVPRE)
     pre = SPICLKDIVPRE;
 
   GPMUX &= ~(1u << 9);  // Use divided 80 MHz clock, not sysclk
-  SPI1CLK = (pre << SPICLKDIVPRE_S) | (1u << SPICLKCN_S) | (0u << SPICLKCH_S) | (1u << SPICLKCL_S);
-  SPI1C = SPICWBO;        // LSB first within each byte
-  SPI1C1 = 0;
-  SPI1P &= ~(1u << 29);   // CPOL = 0 (idle clock LOW, SPI Mode 0)
-  SPI1U = SPIUMOSI | SPIUSSE;  // TX only (no MISO/duplex), CPHA = 0, little-endian bytes
-  SPI1U1 = (255u << SPILMOSI);  // 256 bits = 32 bytes in a single FIFO burst
+  SPI1CLK = (pre << SPICLKDIVPRE_S) | (3u << SPICLKCN_S) | (1u << SPICLKCH_S) | (3u << SPICLKCL_S);
 #endif
 }
 
