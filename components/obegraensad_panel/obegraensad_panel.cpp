@@ -76,6 +76,14 @@ void ObegraensadPanel::dump_config() {
   ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
   if (this->use_spi_) {
     ESP_LOGCONFIG(TAG, "  Transfer: HSPI (%u Hz)", this->spi_frequency_);
+#ifdef USE_ESP8266
+    ESP_LOGCONFIG(TAG, "  HSPI regs: CLK=0x%08x C=0x%08x U=0x%08x U1=0x%08x P=0x%08x S=0x%08x",
+                  (unsigned) SPI1CLK, (unsigned) SPI1C, (unsigned) SPI1U,
+                  (unsigned) SPI1U1, (unsigned) SPI1P, (unsigned) SPI1S);
+    ESP_LOGCONFIG(TAG, "  MUX regs: GPMUX=0x%08x GPF12=0x%08x GPF13=0x%08x GPF14=0x%08x GPE=0x%08x CPU=%uMHz",
+                  (unsigned) GPMUX, (unsigned) GPF12, (unsigned) GPF13,
+                  (unsigned) GPF14, (unsigned) GPE, (unsigned) ESP.getCpuFreqMHz());
+#endif
   } else {
     ESP_LOGCONFIG(TAG, "  Transfer: bit-bang");
   }
