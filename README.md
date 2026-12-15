@@ -19,7 +19,7 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `obegraensad-simple.yaml` | Minimal second device: clock and dimming only, no network services |
 | `components/obegraensad_panel/` | Native ESPHome display driver for the panel: logical canvas, rotation, scene transitions (dissolve, wipe, fall, brightness dip), brightness |
 | `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
-| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board |
+| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; chasing its own tail in a straight line, the head is drawn dark |
 | `components/tetris/` | Self-playing Tetris with all seven tetrominoes |
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
 | `components/maze/` | A maze carves itself, gets flooded from the entrance and solved |

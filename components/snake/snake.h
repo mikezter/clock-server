@@ -29,6 +29,9 @@ namespace snake {
 // The board is a bitboard (one uint16_t per row), so the reachability checks
 // are row-wise bit operations. The panel is 1 bit per pixel, so the snake is
 // drawn solid: no temporal dithering (at 30 fps that reads as flicker).
+// When the head chases its tail in a straight line (head directly behind
+// the tail, both moving the same way) the head pixel is drawn dark, so a gap
+// runs along the otherwise unbroken line.
 // The game only plays while it is drawn; hidden, it pauses.
 class SnakeGame : public PollingComponent {
  public:
@@ -51,6 +54,9 @@ class SnakeGame : public PollingComponent {
   static constexpr uint16_t STARVING_MOVES = 100;
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
 
+  // The head sits right behind the tail, both heading the same way: the body
+  // is one closed line, and render() leaves the head pixel dark.
+  bool chasing_tail_() const;
   void reset_();
   void place_food_();
   uint16_t tail_index_() const { return (head_ + CELLS - len_ + 1) % CELLS; }
