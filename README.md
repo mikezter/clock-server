@@ -122,6 +122,7 @@ It needs no firmware support: the frames are rendered in Go and sent to the Work
 ```bash
 cd climate && go build -o panel-climate .
 ./panel-climate -print                       # scan + fetch once, print icons and frames, don't touch the panel
+./panel-climate -weather-now                 # weather on the panel now for 1 min (-show 5m: longer), then restore
 systemctl --user enable --now panel-climate  # unit: climate/panel-climate.service
 systemctl --user reload panel-climate        # show now
 ```

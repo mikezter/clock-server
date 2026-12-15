@@ -42,6 +42,7 @@ var (
 	scanFor = flag.Duration("scan-for", 30*time.Second, "max listening time per scan")
 	staleAt = flag.Duration("stale", time.Hour, "readings and weather older than this get a dot bottom right")
 	print1  = flag.Bool("print", false, "scan once, print the frames, exit (does not touch the panel)")
+	wxNow   = flag.Bool("weather-now", false, "show the current weather on the panel now for -show, restore, exit (no Bluetooth)")
 	token   = os.Getenv("PANEL_TOKEN") // optional X-Token for /set
 )
 
@@ -84,6 +85,20 @@ func main() {
 		return
 	}
 
+	if *wxNow {
+		fetchWeather()
+		mu.Lock()
+		w := wx
+		mu.Unlock()
+		if w == nil {
+			os.Exit(1)
+		}
+		if !show(func() []namedFrame { return []namedFrame{{"weather", weatherFrame(*w)}} }) {
+			os.Exit(1)
+		}
+		return
+	}
+
 	go func() {
 		for {
 			scan()
@@ -100,7 +115,10 @@ func main() {
 		case <-force:
 			log.Print("forced")
 		}
-		show()
+		if *useWeather {
+			fetchWeather()
+		}
+		show(frames)
 	}
 }
 
@@ -318,12 +336,13 @@ func call(method, path string, body any) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// show puts the frames on the panel for showFor, then restores what was there.
-func show() {
+// show cycles through the frames from src on the panel for showFor, then
+// restores what was there. False if nothing could be shown.
+func show(src func() []namedFrame) bool {
 	prev, err := call("GET", "/state", nil)
 	if err != nil {
 		log.Print("worker: ", err)
-		return
+		return false
 	}
 	// The drawing slot is shared: keep the user's drawing if it is on screen.
 	var drawing []int
@@ -336,10 +355,6 @@ func show() {
 		}
 	}
 
-	if *useWeather {
-		fetchWeather()
-	}
-
 	// Cycle through the frames. Before each step make sure the panel still
 	// shows our last frame; if someone changed it (button, web page), stop.
 	mine := ""
@@ -347,15 +362,15 @@ func show() {
 		if k > 0 {
 			if now, err := call("GET", "/state", nil); err != nil || now != mine {
 				log.Printf("panel changed meanwhile (%q), leaving it", now)
-				return
+				return true
 			}
 		}
-		f := frames()
+		f := src()
 		rows := f[k%len(f)].rows
 		if _, err := call("POST", "/custom", map[string]any{"rows": rows}); err != nil {
 			log.Print("worker: ", err)
 			if k == 0 {
-				return
+				return false
 			}
 		}
 		mine, _ = call("GET", "/state", nil) // "12 <rev>"
@@ -368,7 +383,7 @@ func show() {
 	now, err := call("GET", "/state", nil)
 	if err != nil || now != mine {
 		log.Printf("panel changed meanwhile (%q), leaving it", now)
-		return
+		return true
 	}
 	switch {
 	case prev == "0":
@@ -384,4 +399,5 @@ func show() {
 	if err != nil {
 		log.Print("worker: restore failed: ", err)
 	}
+	return true
 }
