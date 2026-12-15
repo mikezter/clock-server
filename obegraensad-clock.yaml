@@ -124,7 +124,7 @@ display:
     spi: true
     spi_frequency: 8MHz
     log_timing: true
-    update_interval: ${display_update_interval}
+    update_interval: 2s
     # Everything lands in the panel's logical canvas: the clock via the font,
     # the animations via render(), Worker bitmaps via set_bitmap(). set_scene()
     # names what is shown; a change starts a transition (dissolve, wipe, fall
