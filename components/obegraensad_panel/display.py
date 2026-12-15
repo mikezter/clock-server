@@ -12,6 +12,7 @@ CONF_TRANSITIONS = "transitions"
 CONF_SPI = "spi"
 CONF_SPI_FREQUENCY = "spi_frequency"
 CONF_LOG_TIMING = "log_timing"
+CONF_PWM_SYNC_PIN = "pwm_sync_pin"
 
 # The panel writes the brightness to the PWM output itself (see
 # ObegraensadPanel::set_brightness), so it needs the output headers.
@@ -21,6 +22,12 @@ obegraensad_panel_ns = cg.esphome_ns.namespace("obegraensad_panel")
 ObegraensadPanel = obegraensad_panel_ns.class_(
     "ObegraensadPanel", display.DisplayBuffer
 )
+
+
+def _gpio_number(value):
+    if isinstance(value, str) and value.upper().startswith("GPIO"):
+        value = value[4:]
+    return cv.int_range(min=0, max=15)(int(value))
 
 
 def _validate_spi_pins(config):
@@ -60,6 +67,10 @@ CONFIG_SCHEMA = cv.All(
             ),
             # Log write_frame_() min/avg/max duration every 10 s.
             cv.Optional(CONF_LOG_TIMING, default=False): cv.boolean,
+            # Optional GPIO number of the brightness PWM (EN) pin: when dimmed,
+            # align HSPI shift-out into the quiet window after a PWM edge so
+            # LED current transients cannot corrupt the 38 us transfer.
+            cv.Optional(CONF_PWM_SYNC_PIN): _gpio_number,
         }
     ).extend(cv.polling_component_schema("200ms")),
     cv.has_at_most_one_key(CONF_PAGES, CONF_LAMBDA),
@@ -80,6 +91,8 @@ async def to_code(config):
     cg.add(var.set_use_spi(config[CONF_SPI]))
     cg.add(var.set_spi_frequency(int(config[CONF_SPI_FREQUENCY])))
     cg.add(var.set_log_timing(config[CONF_LOG_TIMING]))
+    if CONF_PWM_SYNC_PIN in config:
+        cg.add(var.set_pwm_sync_pin(config[CONF_PWM_SYNC_PIN]))
 
     if CONF_LAMBDA in config:
         lambda_ = await cg.process_lambda(

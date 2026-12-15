@@ -100,6 +100,9 @@ void ObegraensadPanel::dump_config() {
     ESP_LOGCONFIG(TAG, "  Transfer: bit-bang");
   }
   ESP_LOGCONFIG(TAG, "  Log timing: %s", YESNO(this->log_timing_));
+  if (this->pwm_sync_pin_ >= 0) {
+    ESP_LOGCONFIG(TAG, "  PWM sync pin: GPIO%d", this->pwm_sync_pin_);
+  }
   LOG_PIN("  Latch Pin: ", this->latch_pin_);
   LOG_PIN("  Clock Pin: ", this->clock_pin_);
   LOG_PIN("  Data Pin: ", this->data_pin_);
@@ -198,7 +201,34 @@ void HOT ObegraensadPanel::write_frame_hspi_() {
 #endif
 }
 
+void HOT ObegraensadPanel::wait_pwm_quiet_() {
+#ifdef USE_ESP8266
+  if (this->pwm_sync_pin_ < 0)
+    return;
+  // Only sync while PWM is actively switching (strictly between 0% and 100%).
+  if (this->written_brightness_ <= 0.0f || this->written_brightness_ >= 1.0f)
+    return;
+  // EN is active-low (inverted: true): 0 = LEDs ON, 1 = LEDs OFF.
+  // For <= 85% brightness, off-time >= 500 us -> shift right after 0->1 (LEDs OFF).
+  // For >  85% brightness, on-time  >= 2800 us -> shift right after 1->0 (LEDs ON).
+  const uint32_t mask = 1u << static_cast<uint8_t>(this->pwm_sync_pin_);
+  const uint32_t target = (this->written_brightness_ <= 0.85f) ? mask : 0u;
+  const uint32_t start = micros();
+  while ((GPI & mask) == target) {
+    if (micros() - start >= 4000u)
+      return;
+  }
+  while ((GPI & mask) != target) {
+    if (micros() - start >= 4000u)
+      return;
+  }
+  // Let the LED current transient settle before clocking out the frame.
+  delayMicroseconds(15);
+#endif
+}
+
 void HOT ObegraensadPanel::write_frame_() {
+  this->wait_pwm_quiet_();
 #ifdef USE_ESP8266
   uint32_t t0 = this->log_timing_ ? ESP.getCycleCount() : 0;
 #endif

@@ -37,6 +37,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void set_use_spi(bool enabled) { this->use_spi_ = enabled; }
   void set_spi_frequency(uint32_t freq_hz) { this->spi_frequency_ = freq_hz; }
   void set_log_timing(bool enabled) { this->log_timing_ = enabled; }
+  void set_pwm_sync_pin(int8_t gpio) { this->pwm_sync_pin_ = gpio; }
 
   // Keep the rotation for the permutation; the base class stays at 0 degrees,
   // so draw_pixel_at() hands logical coordinates to the canvas.
@@ -71,6 +72,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   int get_height_internal() override { return SIZE; }
   void draw_absolute_pixel_internal(int x, int y, Color color) override;
   void setup_hspi_();
+  void wait_pwm_quiet_();
   void write_frame_();
   void write_frame_bitbang_();
   void write_frame_hspi_();
@@ -87,6 +89,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   bool use_spi_{false};
   uint32_t spi_frequency_{1000000};
   bool log_timing_{false};
+  int8_t pwm_sync_pin_{-1};
   uint32_t timing_start_ms_{0};
   uint32_t timing_count_{0};
   uint32_t timing_min_cycles_{0};
