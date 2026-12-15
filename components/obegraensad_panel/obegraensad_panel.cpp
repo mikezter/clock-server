@@ -220,8 +220,18 @@ void HOT ObegraensadPanel::wait_pwm_quiet_() {
 }
 
 void HOT ObegraensadPanel::write_frame_() {
-  this->wait_pwm_quiet_();
 #ifdef USE_ESP8266
+  const bool blank_full = (this->pwm_sync_pin_ >= 0 && this->written_brightness_ >= 1.0f);
+  const uint32_t sync_mask = (this->pwm_sync_pin_ >= 0) ? (1u << static_cast<uint8_t>(this->pwm_sync_pin_)) : 0u;
+  if (blank_full) {
+    // At 100% brightness esp8266_pwm stops the waveform and holds EN LOW continuously.
+    // Briefly pull EN HIGH (~53 us / 0.16% of a 33 ms frame, invisible) so HSPI shifts
+    // with 0 mA LED load and zero ground bounce, matching the quiet dimmed window.
+    GPOS = sync_mask;
+    delayMicroseconds(15);
+  } else {
+    this->wait_pwm_quiet_();
+  }
   uint32_t t0 = this->log_timing_ ? ESP.getCycleCount() : 0;
 #endif
   if (this->use_spi_) {
@@ -230,6 +240,9 @@ void HOT ObegraensadPanel::write_frame_() {
     this->write_frame_bitbang_();
   }
 #ifdef USE_ESP8266
+  if (blank_full) {
+    GPOC = sync_mask;
+  }
   if (this->log_timing_) {
     uint32_t cycles = ESP.getCycleCount() - t0;
     if (this->timing_count_ == 0) {
