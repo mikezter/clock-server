@@ -1,5 +1,6 @@
-import { SELF } from "cloudflare:test";
+import { SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
+import { weatherFrame } from "../src/weather";
 
 const BASE = "http://example.com";
 const post = (path, body) =>
@@ -84,6 +85,38 @@ describe("clock-server", () => {
 		for (const id of [0, 8, 9, 10, 11, 13, 14, 15, 99]) {
 			expect((await SELF.fetch(BASE + "/img/" + id)).status).toBe(404);
 		}
+	});
+
+	it("POST /weather-now shows the current weather as the drawing for 60 s", async () => {
+		const om = { current: { temperature_2m: 3.4, weather_code: 61, is_day: 1 }, hourly: { temperature_2m: [3.4, 4, 5, 6] } };
+		fetchMock.activate();
+		fetchMock.disableNetConnect();
+		fetchMock.get("https://api.open-meteo.com").intercept({ path: /^\/v1\/forecast\?/ }).reply(200, JSON.stringify(om));
+		const now = Date.now();
+		try {
+			const r = await post("/weather-now", { transition: 9 });
+			expect(r.status).toBe(200);
+			const rows = weatherFrame({ temp: 3.4, in3h: 6, code: 61, day: true });
+			expect((await r.json()).rows).toEqual(rows);
+			fetchMock.assertNoPendingInterceptors();
+		} finally {
+			fetchMock.deactivate();
+		}
+		expect(await text("/state")).toMatch(/^12 \d+ 9$/);
+		const realNow = Date.now;
+		Date.now = () => now + 61_000;
+		try {
+			expect(await text("/state")).toBe("0");
+		} finally {
+			Date.now = realNow;
+		}
+	});
+
+	it("weatherFrame draws the trend dot right of the number", () => {
+		const rows = weatherFrame({ temp: 3, in3h: 5, code: 0, day: true });
+		const plain = weatherFrame({ temp: 3, in3h: 3, code: 0, day: true });
+		expect(rows.slice(0, 9)).toEqual(plain.slice(0, 9));
+		expect(rows[10]).not.toBe(plain[10]);
 	});
 
 	it("rejects bad input", async () => {

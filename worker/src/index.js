@@ -14,6 +14,7 @@ import { DRAW_PAGE } from "./DRAW_PAGE";
 import { PAGE } from "./PAGE";
 import { WEATHER_PAGE } from "./WEATHER_PAGE";
 import { IMAGES } from "./IMAGES";
+import { fetchWeather, weatherFrame } from "./weather";
 import { servePwaAsset } from "./PWA";
 import { DurableObject } from "cloudflare:workers";
 
@@ -64,10 +65,11 @@ export class Panel extends DurableObject {
   }
 
   // Store the drawing and show it, in one synchronous (atomic) step.
-  setCustom(rows, transition = 0) {
+  // ttl > 0: back to the clock after that many seconds.
+  setCustom(rows, transition = 0, ttl = 0) {
     this.ctx.storage.kv.put("custom_img", rows);
     this.ctx.storage.kv.put("custom_rev", this.getRev() + 1);
-    const state = { img: CUSTOM_IMG, expiresAt: null };
+    const state = { img: CUSTOM_IMG, expiresAt: ttl > 0 ? Date.now() + ttl * 1000 : null };
     if (transition) state.transition = transition;
     this.ctx.storage.kv.put("state", state);
   }
@@ -180,6 +182,25 @@ export default {
       }
       await panel.setCustom(rows, transitionOf(body.transition));
       return new Response(JSON.stringify({ ok: true }), {
+        headers: { "Content-Type": "application/json", ...cors },
+      });
+    }
+
+    // --- Current weather (Open-Meteo) as the drawing, for DEFAULT_TTL ---
+    if (url.pathname === "/weather-now" && request.method === "POST") {
+      let body = {};
+      try {
+        body = await request.json();
+      } catch (e) {}
+      let w;
+      try {
+        w = await fetchWeather();
+      } catch (e) {
+        return new Response("weather: " + e.message, { status: 502, headers: cors });
+      }
+      const rows = weatherFrame(w);
+      await panel.setCustom(rows, transitionOf(body.transition), DEFAULT_TTL);
+      return new Response(JSON.stringify({ ok: true, temp: w.temp, code: w.code, rows }), {
         headers: { "Content-Type": "application/json", ...cors },
       });
     }

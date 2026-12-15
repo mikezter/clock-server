@@ -29,7 +29,7 @@ export const PAGE = `<!doctype html>
   button:hover { border-color:var(--accent); }
   button .ico { font-size:26px; line-height:1; }
   button .lbl { font-size:13px; color:var(--muted); }
-  .clock { grid-column:1 / -1; background:transparent; }
+  .clock { background:transparent; }
   #status { margin-top:20px; font-size:13px; color:var(--muted); min-height:18px; }
   .draw-link { margin-top:16px; font-size:13px; color:var(--muted); }
   .trans { width:100%; max-width:380px; margin:0 0 16px; display:flex; flex-direction:column; gap:8px; }
@@ -118,9 +118,31 @@ export const PAGE = `<!doctype html>
   // Persistent "back to clock" button.
   const clk = document.createElement("button");
   clk.className = "clock";
-  clk.innerHTML = '<span class="lbl">↩ Back to clock now</span>';
+  clk.innerHTML = '<span class="lbl">↩ Back to clock</span>';
   clk.onclick = () => reset();
   grid.appendChild(clk);
+  // Current weather, fetched and drawn by the Worker (like panel-climate).
+  const wx = document.createElement("button");
+  wx.className = "clock";
+  wx.innerHTML = '<span class="lbl">🌦️ Weather now</span>';
+  wx.onclick = () => weatherNow();
+  grid.appendChild(wx);
+
+  async function weatherNow() {
+    status.textContent = "Fetching weather…";
+    try {
+      const r = await fetch("/weather-now", {
+        method:"POST",
+        headers:{ "Content-Type":"application/json" },
+        body: JSON.stringify({ transition: transitionCode() }),
+      });
+      if (!r.ok) throw new Error(r.status);
+      const w = await r.json();
+      status.textContent = "Weather " + Math.round(w.temp) + "° sent ✓ (reverts in " + TTL + "s)";
+    } catch (e) {
+      status.textContent = "Failed: " + e.message;
+    }
+  }
 
   async function send(img, ttl, label) {
     status.textContent = "Sending " + label + "…";
