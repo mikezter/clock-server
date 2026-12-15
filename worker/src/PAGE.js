@@ -76,12 +76,13 @@ export const PAGE = `<!doctype html>
   const status = document.getElementById("status");
 
   // Transition into the image, sent as kind * 4 + direction (0 = random).
-  // Directions say where the new picture comes from; only wipe and fall have one.
+  // Directions (code) say where the new picture comes from; the arrows show
+  // where it moves to: from the left (0) = →. Only wipe and fall have one.
   const KINDS = [
     { k:0, lbl:"Random" }, { k:1, lbl:"Dissolve" }, { k:2, lbl:"Wipe", dir:true },
     { k:3, lbl:"Fall", dir:true }, { k:4, lbl:"Dip" },
   ];
-  const DIRS = [ { d:0, lbl:"←" }, { d:1, lbl:"↑" }, { d:2, lbl:"→" }, { d:3, lbl:"↓" } ];
+  const DIRS = [ { d:2, lbl:"←" }, { d:3, lbl:"↑" }, { d:0, lbl:"→" }, { d:1, lbl:"↓" } ];
   const trans = JSON.parse(localStorage.getItem("transition") || '{"k":0,"d":1}');
   const kindBtns = KINDS.map(item => chip("kinds", item.lbl, () => { trans.k = item.k; showTrans(); }));
   const dirBtns = DIRS.map(item => chip("dirs", item.lbl, () => { trans.d = item.d; showTrans(); }));

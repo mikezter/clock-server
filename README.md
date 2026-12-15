@@ -98,7 +98,7 @@ display:
 
 `worker/` is the Cloudflare Worker `clock-server` (runs on Workers Free):
 
-- `GET /`: control page (buttons for the library images, the animations and back to clock; images show for 60 s). Above them the transition: random, dissolve, wipe, fall or dip, wipe and fall from left, top, right or bottom (remembered in the browser; the pixel editor uses it too)
+- `GET /`: control page (buttons for the library images, the animations and back to clock; images show for 60 s). Above them the transition: random, dissolve, wipe, fall or dip, wipe and fall in four directions, the arrow shows where the new picture moves (remembered in the browser; the pixel editor uses it too)
 - `GET /draw`: 16×16 pixel editor with the panel's real aspect ratio
 - `POST /set` `{img, ttl, transition?}`, `POST /reset`, `GET /state`, `GET /img/<id>`, `GET|POST /custom`
 - Transition code: `kind * 4 + direction`, 0 = random; kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions (where the new picture comes from) 0 left, 1 top, 2 right, 3 bottom. `/state` then answers `"<img> <rev> <transition>"` (rev 0 except for 12); the way back to the clock is random
