@@ -16,16 +16,7 @@ Moving to the ESP8266's hardware SPI (**HSPI**) meant rewiring, because HSPI is 
 
 ---
 
-## Pitfall #1: The Wemos D1 Mini `D1`/`D2` trap
-
-Before heating the soldering iron, we cross-checked the photo of the D1 Mini against `common.yaml` and `TODO.md` — and caught a nasty bug in our own notes:
-
-- On a Wemos D1 Mini, **`D2` = `GPIO4`** and **`D1` = `GPIO5`** (not the other way around!).
-- `TODO.md` had `(D1)` and `(D2)` swapped on all four moved lines. Wiring by those labels would have swapped `CLK` and `IN` *and* wired the 300 Hz `EN` PWM output directly onto the physical pushbutton — which would have dead-shorted an actively driven HIGH GPIO straight to GND the first time the button was pressed.
-
----
-
-## Pitfall #2: Keeping Latch on `D6` (`GPIO12`) without `SPI.begin()` stealing it
+## Pitfall: Keeping Latch on `D6` (`GPIO12`) without `SPI.begin()` stealing it
 
 Most ESP8266 HSPI guides tell you that you have to vacate `D6` (`GPIO12`, HSPI MISO) and move Latch to `D8` (`GPIO15`, a boot-strapping pin that hangs boot if ever pulled high).
 
@@ -48,7 +39,13 @@ All panel-side pads, plus `5V`, `G`, and `D6` (`CLA` Latch) stayed untouched:
 | Brightness | `EN` | `D5` (`GPIO14`) | **`D1`** (`GPIO5`, 300 Hz PWM) |
 | Latch | `CLA` | `D6` (`GPIO12`) | **`D6`** (`GPIO12`, untouched) |
 
+![Before/after wiring of the D1 Mini inside the OBEGRÄNSAD: bit-bang on the left, HSPI on the right](obegraensad-hspi-rewire.png)
+
 To verify soldering immediately without risking new SPI code at the same time, we OTA-flashed the new pin map (still bit-bang) right before unplugging power, moved the 4 wires, routed `EN` (PWM) along the bottom away from the SPI lines, and cleared all wires off the gold meander WiFi antenna.
+
+| Before (bit-bang) | After (HSPI) |
+|---|---|
+| ![D1 Mini wiring before the rewire: wires taped together and running across the WiFi antenna](wiring-before.png) | ![D1 Mini wiring after the rewire: wires routed around the board, clear of the antenna, fixed with hot glue](wiring-after.png) |
 
 On power-up: instant working clock and button, identical bit-bang timing (`769.8 µs`), and an unexpected **+8 dB WiFi RSSI improvement** (`-67 dB` → `-59 dB`) just from getting green wires off the PCB antenna.
 

@@ -171,7 +171,7 @@ This is the trickiest part of the driver. Any rewrite must preserve this mapping
 
 The current config targets an ESP8266 (D1 Mini). The ESP8266 services WiFi in software and can interrupt GPIO bit-banging mid-frame, causing display glitches. An ESP32 resolves this with hardware interrupt isolation and dual cores. For a product context, ESP32 is the better target.
 
-Hardware SPI on the ESP8266 would need clock on GPIO14 and data on GPIO13 (and `SPI.begin()` also claims GPIO12), which collides with the current PWM/button/latch pins. Switching means rewiring; on an ESP32 any pins work. The rewire and how to measure it are tracked in `TODO.md`.
+Hardware SPI on the ESP8266 would need clock on GPIO14 and data on GPIO13 (and `SPI.begin()` also claims GPIO12), which collides with the current PWM/button/latch pins. Switching means rewiring; on an ESP32 any pins work. Done in Dec 2026 (Latch stays on GPIO12 by skipping `SPI.begin()`): `HSPI_JOURNEY.md`.
 
 ### Grey levels: ESP32 with BCM
 
@@ -182,7 +182,7 @@ The way to get there is binary code modulation (BCM) on an ESP32:
 - **Image format:** 4 bit per pixel (16 levels) as 4 bit planes of 32 bytes each, 128 bytes per image. The Worker serves the planes at `/img/<id>` (versioned format, 1-bit images keep working), the pixel editor gets a level picker.
 - **Firmware:** the canvas is already built for it (`Canvas::set(x, y, level)`, `PLANES` bit planes, see `components/obegraensad_panel/NOTES.md`). BCM shifts the planes out one after another and keeps each one lit for a time weighted 1 : 2 : 4 : 8 by timing the enable line. Animations and transitions don't change; they already draw with levels.
 - **Global brightness** then comes from scaling the plane times (or a second, faster enable PWM per slot) instead of the 300 Hz PWM, which BCM replaces.
-- **Why ESP32:** with 4 planes and a 250 Hz refresh the shortest slot is about 270 µs, and each plane must be shifted in well under that. Hardware SPI with DMA does a plane in ~30 µs without the CPU, a hardware timer gates the enable line without jitter, and WiFi runs on the other core. On the ESP8266 the bit-banged plane takes several hundred µs and WiFi interrupts shift the slot times, which shows as flicker. The SPI rewire in `TODO.md` shows how close the D1 Mini can get.
+- **Why ESP32:** with 4 planes and a 250 Hz refresh the shortest slot is about 270 µs, and each plane must be shifted in well under that. Hardware SPI with DMA does a plane in ~30 µs without the CPU, a hardware timer gates the enable line without jitter, and WiFi runs on the other core. On the ESP8266 the bit-banged plane takes several hundred µs and WiFi interrupts shift the slot times, which shows as flicker. The SPI rewire (`HSPI_JOURNEY.md`, 38 µs per plane at 8 MHz) shows how close the D1 Mini can get; the BCM task is in `TODO.md`.
 
 Open questions: refresh rate and levels the panel's driver chip and the eye accept without flicker or camera banding; whether 16 levels look evenly spaced or need a gamma table; current draw with many half-lit pixels (see the disabled all-white image 11).
 
