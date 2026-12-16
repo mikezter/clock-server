@@ -12,7 +12,8 @@
 // ObegraensadPanel::update() does.
 //
 //   animsim [--seed N] [--time HH:MM[:SS] | --no-time] [--frame-ms N]
-//           [--interval NAME=MS] [--transition KIND | --no-transitions]
+//           [--interval NAME=MS] [--snake-mode smooth|stepped]
+//           [--transition KIND | --no-transitions]
 //           --scene SPEC [--scene SPEC ...]
 //
 // KIND forces one transition kind: dissolve, wipe, fall, dip (default: random
@@ -214,6 +215,15 @@ int main(int argc, char **argv) {
       if (idx < 0 || g_anims[idx].polling == nullptr)
         die("--interval needs NAME=MS for a polling animation, got %s", v.c_str());
       g_anims[idx].polling->set_update_interval((uint32_t) atoi(v.c_str() + eq + 1));
+    } else if (a == "--snake-mode") {
+      std::string v = value();
+      if (v == "smooth") {
+        g_snake.set_smooth(true);
+      } else if (v == "stepped") {
+        g_snake.set_smooth(false);
+      } else {
+        die("--snake-mode needs smooth or stepped, got %s", v.c_str());
+      }
     } else {
       die("unknown argument %s", a.c_str());
     }

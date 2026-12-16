@@ -19,7 +19,7 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `obegraensad-simple.yaml` | Minimal second device: clock and dimming only, no network services |
 | `components/obegraensad_panel/` | Native ESPHome display driver for the panel: logical canvas, rotation, scene transitions (dissolve, wipe, fall, brightness dip), brightness |
 | `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
-| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; chasing its own tail in a straight line, the head is drawn dark |
+| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; 70% tail fade, default `smooth` mode (sub-pixel BCM glide + gently breathing food with halo) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
 | `components/tetris/` | Self-playing Tetris with all seven tetrominoes |
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
 | `components/maze/` | A maze carves itself, gets flooded from the entrance and solved |
@@ -76,7 +76,7 @@ The Worker URL (`clock-server.mikezter.workers.dev`) is hardcoded in `obegraensa
 
 **Button:** while an image is shown, it dismisses it (back to the clock, `POST /reset`). On the clock it steps the brightness: off → 1 → 5 → 20 → 60 → 239.
 
-**Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0 = off, 1–239 = PWM 17–255/255), on/off switch, "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
+**Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0 = off, 1–239 = PWM 17–255/255), on/off switch, `"Snake Smooth"` switch, "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
 
 To use just the driver in your own config:
 

@@ -25,10 +25,11 @@ tetris:
   update_interval: 90ms
 
 # Self-playing Snake (image 10), one move per update_interval. Pauses while
-# it is not shown.
+# it is not shown. Mode: smooth (sub-pixel BCM glide + breathing food) or stepped.
 snake:
   id: demo_snake
   update_interval: 300ms
+  mode: smooth
 
 # Matrix code rain (image 8); every 30 s the time crystallises out of it.
 matrix_rain:
@@ -116,6 +117,16 @@ button:
     name: "Back to Clock"
     on_press:
       - lambda: 'id(worker).dismiss();'
+
+switch:
+  - platform: template
+    name: "Snake Smooth"
+    restore_mode: DISABLED
+    lambda: 'return id(demo_snake).is_smooth();'
+    turn_on_action:
+      - lambda: 'id(demo_snake).set_smooth(true);'
+    turn_off_action:
+      - lambda: 'id(demo_snake).set_smooth(false);'
 
 display:
   - platform: obegraensad_panel

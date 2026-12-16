@@ -57,7 +57,55 @@ void SnakeGame::setup() { this->reset_(); }
 
 void SnakeGame::dump_config() {
   ESP_LOGCONFIG(TAG, "Snake:");
+  ESP_LOGCONFIG(TAG, "  Mode: %s", this->smooth_ ? "smooth" : "stepped");
   LOG_UPDATE_INTERVAL(this);
+}
+
+uint16_t SnakeGame::fade_len_(uint16_t len) {
+  uint16_t n = (len * TAIL_FADE_PCT + 50u) / 100u;
+  if (len >= 3 && n < 1)
+    n = 1;
+  return n;
+}
+
+uint8_t SnakeGame::perc_to_bcm_(uint32_t perc) {
+  if (perc >= 255u)
+    return 255u;
+  return (uint8_t) ((perc * perc + perc) >> 8);
+}
+
+uint8_t SnakeGame::tail_gradient_(uint32_t pos_256, uint32_t fade_256) {
+  if (fade_256 == 0u || pos_256 >= fade_256)
+    return obegraensad_panel::Canvas::FULL;
+  const uint32_t t = (pos_256 * 256u) / fade_256;  // 0..255
+  const uint32_t q = (t * t) >> 8;                 // quadratic perceptual ramp
+  return (uint8_t) (TAIL_MIN_LEVEL + (((255u - TAIL_MIN_LEVEL) * q) >> 8));
+}
+
+uint32_t SnakeGame::food_wave_(uint32_t now) {
+  const uint32_t half = FOOD_PULSE_MS / 2u;
+  const uint32_t ph = now % FOOD_PULSE_MS;
+  const uint32_t tri = (ph < half) ? (ph * 256u / half) : ((FOOD_PULSE_MS - ph) * 256u / half);
+  // Smoothstep (3t^2 - 2t^3) approximates a cosine wave without sinf/tables.
+  return (tri * tri * (768u - 2u * tri)) >> 16;  // 0..256
+}
+
+uint8_t SnakeGame::food_perc_(uint32_t now) {
+  const uint32_t s = food_wave_(now);
+  return (uint8_t) (FOOD_MIN_PERC + (((uint32_t) (FOOD_MAX_PERC - FOOD_MIN_PERC) * s) >> 8));
+}
+
+uint8_t SnakeGame::food_glow_perc_(uint32_t now) {
+  const uint32_t s = food_wave_(now);
+  return (uint8_t) (FOOD_GLOW_MIN_PERC + (((uint32_t) (FOOD_GLOW_MAX_PERC - FOOD_GLOW_MIN_PERC) * s) >> 8));
+}
+
+void SnakeGame::draw_food_glow_(obegraensad_panel::Canvas &canvas, int cell, uint8_t level) {
+  if (level == 0)
+    return;
+  const int fx = cell % W, fy = cell / W;
+  for (int d = 0; d < 4; d++)
+    canvas.set_max(fx + DX[d], fy + DY[d], level);
 }
 
 void SnakeGame::mark_(int c, bool on) {
@@ -81,6 +129,9 @@ void SnakeGame::reset_() {
   this->dir_ = 1;
   this->pause_ = 0;
   this->hunger_ = 0;
+  this->step_active_ = false;
+  this->ate_last_step_ = false;
+  this->prev_tail_ = -1;
   this->place_food_();
 }
 
@@ -216,9 +267,16 @@ void SnakeGame::update() {
 
   const int c = cells[best];
   const bool eats = c == this->food_;
+  this->last_step_ms_ = millis();
+  this->step_active_ = true;
+  this->ate_last_step_ = eats;
   if (eats) {
+    this->eaten_food_perc_ = this->food_perc_(this->last_step_ms_);
+    this->eaten_glow_perc_ = this->food_glow_perc_(this->last_step_ms_);
+    this->prev_tail_ = -1;
     this->len_++;
   } else {
+    this->prev_tail_ = tail;
     this->mark_(tail, false);
   }
   this->head_ = (this->head_ + 1) % CELLS;
@@ -238,21 +296,91 @@ void SnakeGame::update() {
 }
 
 void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
-  this->last_render_ = millis();
-  uint16_t fade_len = (this->len_ * TAIL_FADE_PCT + 50u) / 100u;
-  if (this->len_ >= 3 && fade_len < 1)
-    fade_len = 1;
-
+  const uint32_t now = millis();
+  this->last_render_ = now;
   const uint16_t tail_idx = this->tail_index_();
+
+  if constexpr (obegraensad_panel::Canvas::PLANES > 1) {
+    if (this->smooth_) {
+      uint32_t u = 256u;
+      if (this->step_active_) {
+        const uint32_t interval = this->get_update_interval();
+        const uint32_t elapsed = now - this->last_step_ms_;
+        if (interval > 0u && elapsed < interval) {
+          u = (elapsed * 256u) / interval;
+        } else {
+          this->step_active_ = false;
+        }
+      }
+
+      // 1. Vacated tail cell fades smoothly down from TAIL_MIN_LEVEL to 0.
+      if (this->prev_tail_ >= 0 && u < 256u) {
+        const uint32_t r = 256u - u;
+        const uint8_t level = (uint8_t) (((uint32_t) TAIL_MIN_LEVEL * r * r) >> 16);
+        if (level > 0)
+          canvas.set(this->prev_tail_ % W, this->prev_tail_ / W, level);
+      }
+
+      // 2. Body behind the leading head cell slides continuously along the tail fade.
+      const uint32_t fade_new_256 = (uint32_t) fade_len_(this->len_) * 256u;
+      uint32_t fade_256 = fade_new_256;
+      if (this->ate_last_step_ && this->len_ > 1 && u < 256u) {
+        const uint32_t fade_old_256 = (uint32_t) fade_len_(this->len_ - 1u) * 256u;
+        fade_256 = fade_old_256 + (((fade_new_256 - fade_old_256) * u) >> 8);
+      }
+
+      for (uint16_t i = 0; i + 1 < this->len_; i++) {
+        const uint8_t c = this->body_[(tail_idx + i) % CELLS];
+        // Non-eating move: cell shifted from index i+1 to i over u in [0, 256].
+        // Eating move: tail stayed anchored, so cell stayed at index i.
+        const uint32_t pos_256 = (this->prev_tail_ >= 0) ? ((uint32_t) (i + 1u) * 256u - u) : ((uint32_t) i * 256u);
+        canvas.set(c % W, c / W, tail_gradient_(pos_256, fade_256));
+      }
+
+      // 3. Leading head cell ramps smoothly up to full brightness.
+      if (this->len_ > 0) {
+        const uint8_t head_c = this->body_[this->head_];
+        uint32_t start_perc = 0u;
+        if (this->ate_last_step_) {
+          // Swallowing food: brighten seamlessly from the food's level at the moment of capture.
+          start_perc = this->eaten_food_perc_;
+        } else if (this->prev_tail_ >= 0 && head_c == this->prev_tail_) {
+          // Tail-chasing into the just-vacated cell: ramp monotonically from tail tip to full.
+          start_perc = TAIL_MIN_PERC;
+        }
+        const uint32_t head_perc = start_perc + (((255u - start_perc) * u) >> 8);
+        const uint8_t head_level = perc_to_bcm_(head_perc);
+        if (head_level > 0)
+          canvas.set(head_c % W, head_c / W, head_level);
+      }
+
+      // 4. Gently breathing food + dim 4-neighbor breathing halo.
+      // Fade out the eaten food's halo smoothly across the eating step.
+      if (this->ate_last_step_ && this->len_ > 0 && u < 256u) {
+        const uint32_t gp = ((uint32_t) this->eaten_glow_perc_ * (256u - u)) >> 8;
+        draw_food_glow_(canvas, this->body_[this->head_], perc_to_bcm_(gp));
+      }
+      if (this->food_ >= 0) {
+        uint32_t fp = food_perc_(now);
+        uint32_t gp = food_glow_perc_(now);
+        if (this->ate_last_step_ && u < 256u) {
+          fp = (fp * u) >> 8;
+          gp = (gp * u) >> 8;
+        }
+        draw_food_glow_(canvas, this->food_, perc_to_bcm_(gp));
+        const uint8_t fl = perc_to_bcm_(fp);
+        if (fl > 0)
+          canvas.set_max(this->food_ % W, this->food_ / W, fl);
+      }
+      return;
+    }
+  }
+
+  // Classic stepped mode (also 1-bit panel fallback).
+  const uint32_t fade_256 = (uint32_t) fade_len_(this->len_) * 256u;
   for (uint16_t i = 0; i < this->len_; i++) {
     const uint8_t c = this->body_[(tail_idx + i) % CELLS];
-    uint8_t level = obegraensad_panel::Canvas::FULL;
-    if (i < fade_len) {
-      const uint32_t t = (uint32_t) i * 256u / (uint32_t) fade_len;
-      const uint32_t q = (t * t) >> 8;  // quadratic perceptual ramp
-      level = (uint8_t) (TAIL_MIN_LEVEL + (((255u - TAIL_MIN_LEVEL) * q) >> 8));
-    }
-    canvas.set(c % W, c / W, level);
+    canvas.set(c % W, c / W, tail_gradient_((uint32_t) i * 256u, fade_256));
   }
   if (this->food_ >= 0)
     canvas.set(this->food_ % W, this->food_ / W);
