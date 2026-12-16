@@ -13,6 +13,8 @@ CONF_SPI = "spi"
 CONF_SPI_FREQUENCY = "spi_frequency"
 CONF_LOG_TIMING = "log_timing"
 CONF_PWM_SYNC_PIN = "pwm_sync_pin"
+CONF_BCM = "bcm"
+CONF_OE_PIN = "oe_pin"
 
 # The panel writes the brightness to the PWM output itself (see
 # ObegraensadPanel::set_brightness), so it needs the output headers.
@@ -46,6 +48,20 @@ def _validate_spi_pins(config):
     return config
 
 
+def _validate_bcm(config):
+    if not config[CONF_BCM]:
+        return config
+    if not config[CONF_SPI]:
+        raise cv.Invalid("bcm: true requires spi: true (8 MHz HSPI)")
+    if CONF_OE_PIN not in config:
+        raise cv.Invalid("bcm: true requires oe_pin (the panel EN / brightness GPIO)")
+    if CONF_BRIGHTNESS_OUTPUT in config:
+        raise cv.Invalid("bcm: true drives oe_pin directly and cannot be combined with brightness_output")
+    if CONF_PWM_SYNC_PIN in config:
+        raise cv.Invalid("bcm: true cannot be combined with pwm_sync_pin")
+    return config
+
+
 CONFIG_SCHEMA = cv.All(
     display.FULL_DISPLAY_SCHEMA.extend(
         {
@@ -71,10 +87,14 @@ CONFIG_SCHEMA = cv.All(
             # align HSPI shift-out into the quiet window after a PWM edge so
             # LED current transients cannot corrupt the 38 us transfer.
             cv.Optional(CONF_PWM_SYNC_PIN): _gpio_number,
+            # Hardware Timer1 Binary Code Modulation (grey levels + dimming on oe_pin).
+            cv.Optional(CONF_BCM, default=False): cv.boolean,
+            cv.Optional(CONF_OE_PIN): _gpio_number,
         }
     ).extend(cv.polling_component_schema("200ms")),
     cv.has_at_most_one_key(CONF_PAGES, CONF_LAMBDA),
     _validate_spi_pins,
+    _validate_bcm,
 )
 
 
@@ -93,6 +113,9 @@ async def to_code(config):
     cg.add(var.set_log_timing(config[CONF_LOG_TIMING]))
     if CONF_PWM_SYNC_PIN in config:
         cg.add(var.set_pwm_sync_pin(config[CONF_PWM_SYNC_PIN]))
+    cg.add(var.set_bcm(config[CONF_BCM]))
+    if CONF_OE_PIN in config:
+        cg.add(var.set_oe_pin(config[CONF_OE_PIN]))
 
     if CONF_LAMBDA in config:
         lambda_ = await cg.process_lambda(

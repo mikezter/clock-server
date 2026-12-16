@@ -12,15 +12,14 @@ namespace obegraensad_panel {
 // when it turns the canvas into its shift-register frame.
 //
 // A pixel has a brightness level 0..255, stored as PLANES bit planes (plane 0
-// = most significant bit). The panel is on/off today, so PLANES = 1 and a
-// pixel is lit from level 128 up. Grey levels via binary code modulation
-// (BCM) would raise PLANES and let the panel shift out the planes with
-// weighted on-times; code that draws with levels needs no change for that.
+// = most significant bit). With PLANES = 4 (4-bit BCM, 16 grey levels), the
+// top 4 bits of `level` are stored in plane[0..3] and shifted out with 8:4:2:1
+// weighted on-times by the panel driver.
 // Header-only and free of ESPHome dependencies, so the host simulator uses
 // the very same code.
 struct Canvas {
   static constexpr int SIZE = 16;
-  static constexpr int PLANES = 1;
+  static constexpr int PLANES = 4;
   static constexpr uint8_t FULL = 255;
 
   uint16_t plane[PLANES][SIZE]{};
@@ -41,6 +40,25 @@ struct Canvas {
         this->plane[p][y] &= (uint16_t) ~b;
       }
     }
+  }
+
+  // Read back a pixel's quantized brightness level (top PLANES bits, 0..255).
+  uint8_t get(int x, int y) const {
+    if ((unsigned) x >= (unsigned) SIZE || (unsigned) y >= (unsigned) SIZE)
+      return 0;
+    const uint16_t b = col_bit(x);
+    uint8_t level = 0;
+    for (int p = 0; p < PLANES; p++) {
+      if (this->plane[p][y] & b)
+        level |= (uint8_t) (1u << (7 - p));
+    }
+    return level;
+  }
+
+  // Set a pixel only if `level` is brighter than its current quantized value.
+  void set_max(int x, int y, uint8_t level) {
+    if (level > this->get(x, y))
+      this->set(x, y, level);
   }
 
   // True if the pixel is lit at all.

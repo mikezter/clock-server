@@ -14,6 +14,19 @@ namespace obegraensad_panel {
 
 static const char *const TAG = "obegraensad_panel";
 
+// BCM timing constants (4-bit: weights 8:4:2:1, sum = 15 * 320 us = 4800 us -> ~200 Hz).
+static constexpr uint32_t BCM_LSB_US = 320u;
+static constexpr uint32_t BCM_SETTLE_US = 15u;   // 0 mA settle after EN goes HIGH
+static constexpr uint32_t BCM_SHIFT_US = 38u;    // 8 MHz HSPI (32 us wire + margin)
+static constexpr uint32_t BCM_MIN_ON_US = 10u;   // >= 50 Timer1 ticks (safe above ISR latency)
+static constexpr uint32_t BCM_IDLE_US = 1000u;   // idle poll while panel is off
+static constexpr uint32_t BCM_TICKS_PER_US = 5u; // TIM_DIV16 = 80 MHz / 16 = 5 MHz
+static constexpr uint32_t BCM_LATCH_CYCLES = 80u; // ~1 us at 80 MHz CPU
+
+#ifdef USE_ESP8266
+static ObegraensadPanel *g_bcm_instance = nullptr;
+#endif
+
 static int quarter_turns(display::DisplayRotation rotation) {
   switch (rotation) {
     case display::DISPLAY_ROTATION_90_DEGREES:
@@ -65,6 +78,44 @@ void ObegraensadPanel::setup_hspi_() {
 #endif
 }
 
+void ObegraensadPanel::setup_bcm_() {
+#ifdef USE_ESP8266
+  this->latch_mask_ = 1u << static_cast<uint8_t>(this->latch_pin_->get_pin());
+  this->oe_mask_ = 1u << static_cast<uint8_t>(this->oe_pin_);
+  pinMode(this->oe_pin_, OUTPUT);
+  GPOS = this->oe_mask_;  // active-low EN HIGH -> LEDs OFF until first frame
+
+  memset(this->bcm_buf_, 0, sizeof(this->bcm_buf_));
+  this->bcm_front_ = 0;
+  this->bcm_swap_pending_ = false;
+  this->bcm_plane_ = Canvas::PLANES - 1;
+  this->bcm_state_ = BcmState::BLANK_SETTLE;
+  this->written_brightness_ = -1.0f;
+  this->apply_brightness_();
+
+  g_bcm_instance = this;
+  timer1_isr_init();
+  timer1_attachInterrupt(ObegraensadPanel::bcm_isr_trampoline_);
+  timer1_enable(TIM_DIV16, TIM_EDGE, TIM_SINGLE);
+  this->bcm_running_ = true;
+  timer1_write(BCM_SETTLE_US * BCM_TICKS_PER_US);
+#endif
+}
+
+void ObegraensadPanel::stop_bcm() {
+#ifdef USE_ESP8266
+  if (!this->bcm_running_)
+    return;
+  timer1_disable();
+  timer1_detachInterrupt();
+  GPOS = this->oe_mask_;  // LEDs OFF
+  this->bcm_running_ = false;
+  g_bcm_instance = nullptr;
+#endif
+}
+
+void ObegraensadPanel::on_shutdown() { this->stop_bcm(); }
+
 void ObegraensadPanel::setup() {
   this->latch_pin_->setup();
   this->latch_ = this->latch_pin_->to_isr();
@@ -79,13 +130,21 @@ void ObegraensadPanel::setup() {
     this->clock_.digital_write(false);
   }
   build_perm(quarter_turns(this->panel_rotation_), this->bitmap_perm_);
+  if (this->use_bcm_) {
+    this->setup_bcm_();
+  }
 }
 
 void ObegraensadPanel::dump_config() {
   LOG_DISPLAY("", "Obegraensad Panel", this);
   ESP_LOGCONFIG(TAG, "  Panel rotation: %d°", quarter_turns(this->panel_rotation_) * 90);
   ESP_LOGCONFIG(TAG, "  Transitions: %s", YESNO(this->transitions_));
-  ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
+  if (this->use_bcm_) {
+    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, ~200 Hz)", Canvas::PLANES, 1 << Canvas::PLANES,
+                  this->oe_pin_);
+  } else {
+    ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
+  }
   if (this->use_spi_) {
     ESP_LOGCONFIG(TAG, "  Transfer: HSPI (%u Hz)", this->spi_frequency_);
   } else {
@@ -120,12 +179,48 @@ void ObegraensadPanel::set_brightness(float level) {
 }
 
 void ObegraensadPanel::apply_brightness_() {
-  if (this->brightness_output_ == nullptr)
-    return;
   const float level = this->brightness_ * this->dip_;
   if (level == this->written_brightness_)
     return;
   this->written_brightness_ = level;
+
+  if (this->use_bcm_) {
+#ifdef USE_ESP8266
+    if (level <= 0.0f) {
+      this->bcm_off_ = true;
+      return;
+    }
+    // Natural quadratic gamma curve, floored at MIN_ON_US / LSB_US (~3.1%) so
+    // all 4 bit planes keep exact 8:4:2:1 ratios even at the dimmest setting.
+    constexpr float min_duty = static_cast<float>(BCM_MIN_ON_US) / static_cast<float>(BCM_LSB_US);
+    const float duty = min_duty + (1.0f - min_duty) * (level * level);
+    uint16_t on_us[Canvas::PLANES];
+    uint16_t settle_us[Canvas::PLANES];
+    for (int p = 0; p < Canvas::PLANES; p++) {
+      const uint32_t slot = BCM_LSB_US << (Canvas::PLANES - 1 - p);
+      uint32_t on = static_cast<uint32_t>(duty * static_cast<float>(slot) + 0.5f);
+      if (on < BCM_MIN_ON_US)
+        on = BCM_MIN_ON_US;
+      if (on > slot)
+        on = slot;
+      const uint32_t off = slot > on ? (slot - on) : 0u;
+      const uint32_t settle = off > (BCM_SETTLE_US + BCM_SHIFT_US) ? (off - BCM_SHIFT_US) : BCM_SETTLE_US;
+      on_us[p] = static_cast<uint16_t>(on);
+      settle_us[p] = static_cast<uint16_t>(settle);
+    }
+    noInterrupts();
+    for (int p = 0; p < Canvas::PLANES; p++) {
+      this->bcm_on_us_[p] = on_us[p];
+      this->bcm_settle_us_[p] = settle_us[p];
+    }
+    this->bcm_off_ = false;
+    interrupts();
+#endif
+    return;
+  }
+
+  if (this->brightness_output_ == nullptr)
+    return;
   this->brightness_output_->set_level(level);
 }
 
@@ -139,9 +234,94 @@ void ObegraensadPanel::update() {
     this->apply_brightness_();
   }
   this->shown_ = this->screen_;
-  // One bit plane today; with BCM each plane would be shifted out with its weight.
+
+  if (this->use_bcm_) {
+    // Stage all bit planes into the back buffer; the Timer1 ISR flips at plane 0.
+    const uint8_t back = this->bcm_front_ ^ 1u;
+    for (int p = 0; p < Canvas::PLANES; p++) {
+      rows_to_frame(this->bitmap_perm_, this->screen_.plane[p], this->frame_);
+      pack_frame_words(this->frame_, this->bcm_buf_[back].words[p]);
+    }
+    this->bcm_swap_pending_ = true;
+    return;
+  }
+
   rows_to_frame(this->bitmap_perm_, this->screen_.plane[0], this->frame_);
   this->write_frame_();
+}
+
+void IRAM_ATTR ObegraensadPanel::bcm_isr_trampoline_() {
+#ifdef USE_ESP8266
+  if (g_bcm_instance != nullptr)
+    g_bcm_instance->bcm_isr_();
+#endif
+}
+
+void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
+#ifdef USE_ESP8266
+  switch (this->bcm_state_) {
+    case BcmState::BLANK_SETTLE: {
+      // End of previous plane's ON window: blank LEDs immediately (0 mA rail).
+      GPOS = this->oe_mask_;
+      uint8_t next = this->bcm_plane_ + 1u;
+      if (next >= Canvas::PLANES) {
+        next = 0;
+        if (this->bcm_swap_pending_) {
+          this->bcm_front_ ^= 1u;
+          this->bcm_swap_pending_ = false;
+        }
+      }
+      this->bcm_plane_ = next;
+      if (this->bcm_off_) {
+        timer1_write(BCM_IDLE_US * BCM_TICKS_PER_US);
+        return;
+      }
+      this->bcm_state_ = BcmState::SHIFT_START;
+      timer1_write(static_cast<uint32_t>(this->bcm_settle_us_[next]) * BCM_TICKS_PER_US);
+      return;
+    }
+
+    case BcmState::SHIFT_START: {
+      if (this->bcm_off_) {
+        this->bcm_state_ = BcmState::BLANK_SETTLE;
+        timer1_write(BCM_IDLE_US * BCM_TICKS_PER_US);
+        return;
+      }
+      while (SPI1CMD & SPIBUSY) {
+      }
+      const uint32_t *w = this->bcm_buf_[this->bcm_front_].words[this->bcm_plane_];
+      volatile uint32_t *fifo = &SPI1W0;
+      for (int i = 0; i < 8; i++)
+        fifo[i] = w[i];
+      __sync_synchronize();
+      SPI1CMD |= SPIBUSY;
+      this->bcm_state_ = BcmState::LATCH_AND_SHOW;
+      timer1_write(BCM_SHIFT_US * BCM_TICKS_PER_US);
+      return;
+    }
+
+    case BcmState::LATCH_AND_SHOW: {
+      while (SPI1CMD & SPIBUSY) {
+      }
+      GPOS = this->latch_mask_;
+      uint32_t t0 = ESP.getCycleCount();
+      while ((ESP.getCycleCount() - t0) < BCM_LATCH_CYCLES) {
+      }
+      GPOC = this->latch_mask_;
+
+      const uint16_t on_us = this->bcm_on_us_[this->bcm_plane_];
+      this->bcm_state_ = BcmState::BLANK_SETTLE;
+      if (!this->bcm_off_ && on_us > 0) {
+        GPOC = this->oe_mask_;  // LEDs ON
+        timer1_write(static_cast<uint32_t>(on_us) * BCM_TICKS_PER_US);
+      } else {
+        GPOS = this->oe_mask_;
+        timer1_write(BCM_IDLE_US * BCM_TICKS_PER_US);
+      }
+      return;
+    }
+  }
+#endif
 }
 
 void ObegraensadPanel::fill(Color color) {

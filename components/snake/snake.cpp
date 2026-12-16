@@ -237,28 +237,22 @@ void SnakeGame::update() {
   }
 }
 
-bool SnakeGame::chasing_tail_() const {
-  if (this->len_ < 4)
-    return false;
-  const int head = this->body_[this->head_];
-  const int tail = this->body_[this->tail_index_()];
-  const int next_tail = this->body_[(this->tail_index_() + 1) % CELLS];
-  const int dx = DX[this->dir_], dy = DY[this->dir_];
-  // Head directly behind the tail (one more step in its direction lands on
-  // the tail) and the tail moving on in that same direction.
-  return head % W + dx == tail % W && head / W + dy == tail / W &&  //
-         tail % W + dx == next_tail % W && tail / W + dy == next_tail / W;
-}
-
 void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
   this->last_render_ = millis();
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++)
-      if ((this->occ_[y] >> x) & 1)
-        canvas.set(x, y);
-  if (this->chasing_tail_()) {
-    const int head = this->body_[this->head_];
-    canvas.set(head % W, head / W, 0);  // a dark pixel runs along the closed line
+  uint16_t fade_len = (this->len_ * TAIL_FADE_PCT + 50u) / 100u;
+  if (this->len_ >= 3 && fade_len < 1)
+    fade_len = 1;
+
+  const uint16_t tail_idx = this->tail_index_();
+  for (uint16_t i = 0; i < this->len_; i++) {
+    const uint8_t c = this->body_[(tail_idx + i) % CELLS];
+    uint8_t level = obegraensad_panel::Canvas::FULL;
+    if (i < fade_len) {
+      const uint32_t t = (uint32_t) i * 256u / (uint32_t) fade_len;
+      const uint32_t q = (t * t) >> 8;  // quadratic perceptual ramp
+      level = (uint8_t) (TAIL_MIN_LEVEL + (((255u - TAIL_MIN_LEVEL) * q) >> 8));
+    }
+    canvas.set(c % W, c / W, level);
   }
   if (this->food_ >= 0)
     canvas.set(this->food_ % W, this->food_ / W);

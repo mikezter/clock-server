@@ -26,16 +26,13 @@ substitutions:
 esphome:
   min_version: 2025.11.0
   name_add_mac_suffix: false
-  # The brightness number and the PWM output both set up at HARDWARE priority,
-  # and the output's setup() turns the panel off; depending on the tie order
-  # that can leave it dark after a boot/flash. Run after everything and set the
-  # start brightness explicitly (100%).
+  # Start at 100% brightness after setup completes.
   on_boot:
     priority: -100
     then:
       - number.set:
           id: brightness
-          value: 239
+          value: 100
 
 external_components:
   - source:
@@ -55,6 +52,9 @@ api:
 
 ota:
   - platform: esphome
+    on_begin:
+      then:
+        - lambda: 'id(panel).stop_bcm();'
 
 wifi:
   ssid: !secret wifi_ssid
@@ -70,32 +70,15 @@ web_server:
   port: 80
   version: 3
 
-# Brightness calibration: PWM level 16/255 is still dark, 17/255 is the
-# lowest visible level. min_power = 16/255 and level = slider/239 give
-# PWM = (16 + slider)/255. zero_means_zero keeps level 0.0 really off, so
-# slider 1 must map to a level > 0 (it used to map to 0.0 and stayed dark).
-# The slider shows "PWM level - 16":
-#   0 = off, 1 = 17/255 (dimmest), ..., 239 = 255/255 (full).
-# No light entity (and so no gamma curve) in between, so slider value and
-# PWM level match 1:1. The on/off switch is derived from the slider
-# (on = slider > 0), so the two can never disagree.
-output:
-  - platform: esp8266_pwm
-    id: matrix_brightness
-    pin:
-      number: ${brightness_pin}
-      inverted: true
-    # 300 Hz flickers least: fewer PWM edges = fewer wrong pixels.
-    # 1 kHz (default) and 5 kHz were both worse. Do not change.
-    frequency: 300Hz
-    min_power: 0.0627451   # 16/255
-    zero_means_zero: true
-
+# Global brightness (0 = off, 1..100 = dimmest..full).
+# In BCM mode the panel's Timer1 ISR drives EN (oe_pin) directly with a
+# quadratic perceptual curve (~3.1%..100% duty) while preserving exact 4-bit
+# grey-level ratios. The on/off switch is derived from the slider (on = > 0).
 globals:
   - id: last_on_level
     type: int
     restore_value: no
-    initial_value: '239'   # slider value the switch turns back on to
+    initial_value: '100'   # slider value the switch turns back on to
 
 number:
   - platform: template
@@ -103,21 +86,17 @@ number:
     name: "Helligkeit"
     mode: slider
     min_value: 0
-    max_value: 239
+    max_value: 100
     step: 1
     optimistic: true
     # Always start at initial_value (100%); on_boot applies it after setup.
     restore_value: false
-    initial_value: 239
+    initial_value: 100
     on_value:
       - lambda: |-
           int n = (int) x;
           if (n > 0) id(last_on_level) = n;
-          // 1..239 -> 1/239..1, mapped by min_power to 17/255..255/255.
-          // The panel writes it to matrix_brightness (it dips it during a
-          // DIP transition), so each device's display needs id: panel and
-          // brightness_output: matrix_brightness.
-          id(panel).set_brightness(n / 239.0f);
+          id(panel).set_brightness(n / 100.0f);
 
 switch:
   - platform: template
@@ -132,7 +111,7 @@ switch:
           id: brightness
           value: 0
 
-# Button stages (slider values): 0 (off) -> 1 -> 5 -> 20 -> 60 -> 239 -> 0 ...
+# Button stages (slider %): 0 (off) -> 5 -> 20 -> 45 -> 75 -> 100 -> 0 ...
 # Steps to the next stage above the current slider value, so it also
 # continues sensibly after the slider was moved by hand.
 script:
@@ -141,7 +120,7 @@ script:
       - number.set:
           id: brightness
           value: !lambda |-
-            static const int stages[] = {1, 5, 20, 60, 239};
+            static const int stages[] = {5, 20, 45, 75, 100};
             int cur = (int) id(brightness).state;
             for (int s : stages)
               if (s > cur) return s;

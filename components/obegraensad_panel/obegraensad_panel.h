@@ -38,6 +38,8 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void set_spi_frequency(uint32_t freq_hz) { this->spi_frequency_ = freq_hz; }
   void set_log_timing(bool enabled) { this->log_timing_ = enabled; }
   void set_pwm_sync_pin(int8_t gpio) { this->pwm_sync_pin_ = gpio; }
+  void set_bcm(bool enabled) { this->use_bcm_ = enabled; }
+  void set_oe_pin(int8_t gpio) { this->oe_pin_ = gpio; }
 
   // Keep the rotation for the permutation; the base class stays at 0 degrees,
   // so draw_pixel_at() hands logical coordinates to the canvas.
@@ -46,7 +48,11 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void setup() override;
   void update() override;
   void dump_config() override;
+  void on_shutdown() override;
   float get_setup_priority() const override { return setup_priority::PROCESSOR; }
+
+  // Stop the BCM Timer1 ISR and blank the panel (call before OTA flash writes).
+  void stop_bcm();
 
   display::DisplayType get_display_type() override { return display::DisplayType::DISPLAY_TYPE_BINARY; }
   void fill(Color color) override;
@@ -72,11 +78,24 @@ class ObegraensadPanel : public display::DisplayBuffer {
   int get_height_internal() override { return SIZE; }
   void draw_absolute_pixel_internal(int x, int y, Color color) override;
   void setup_hspi_();
+  void setup_bcm_();
   void wait_pwm_quiet_();
   void write_frame_();
   void write_frame_bitbang_();
   void write_frame_hspi_();
   void apply_brightness_();
+  static void bcm_isr_trampoline_();
+  void bcm_isr_();
+
+  struct BcmBuffer {
+    uint32_t words[Canvas::PLANES][8]{};
+  };
+
+  enum class BcmState : uint8_t {
+    BLANK_SETTLE = 0,
+    SHIFT_START = 1,
+    LATCH_AND_SHOW = 2,
+  };
 
   InternalGPIOPin *latch_pin_{nullptr};
   InternalGPIOPin *clock_pin_{nullptr};
@@ -90,11 +109,26 @@ class ObegraensadPanel : public display::DisplayBuffer {
   uint32_t spi_frequency_{1000000};
   bool log_timing_{false};
   int8_t pwm_sync_pin_{-1};
+  bool use_bcm_{false};
+  int8_t oe_pin_{-1};
+  uint32_t latch_mask_{0};
+  uint32_t oe_mask_{0};
   uint32_t timing_start_ms_{0};
   uint32_t timing_count_{0};
   uint32_t timing_min_cycles_{0};
   uint32_t timing_max_cycles_{0};
   uint64_t timing_sum_cycles_{0};
+
+  // BCM double-buffered pre-packed HSPI planes + Timer1 ISR state (all in DRAM).
+  BcmBuffer bcm_buf_[2]{};
+  volatile uint8_t bcm_front_{0};
+  volatile bool bcm_swap_pending_{false};
+  volatile uint8_t bcm_plane_{Canvas::PLANES - 1};
+  volatile BcmState bcm_state_{BcmState::BLANK_SETTLE};
+  volatile bool bcm_off_{true};
+  volatile uint16_t bcm_on_us_[Canvas::PLANES]{};
+  volatile uint16_t bcm_settle_us_[Canvas::PLANES]{};
+  bool bcm_running_{false};
 
   display::DisplayRotation panel_rotation_{display::DISPLAY_ROTATION_0_DEGREES};
 
