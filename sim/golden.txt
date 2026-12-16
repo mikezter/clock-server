@@ -1,6 +1,6 @@
 rain 4b55a09ff3c516f8
 tetris 9a6fabccc9583643
-snake 884578a69d922001
+snake 2dcc623e0a0f6f88
 life deb2e9afa3a7a051
 maze 1785931c69f57876
 cube e0c6aa4de8775477

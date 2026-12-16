@@ -19,7 +19,7 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `obegraensad-simple.yaml` | Minimal second device: clock and dimming only, no network services |
 | `components/obegraensad_panel/` | Native ESPHome display driver for the panel: logical canvas, rotation, scene transitions (dissolve, wipe, fall, brightness dip), brightness |
 | `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
-| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; 70% tail fade, default `smooth` mode (sub-pixel BCM glide + gently breathing food with halo) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
+| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; 70% tail fade, default `smooth` mode (sub-pixel BCM glide + gently breathing food) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
 | `components/tetris/` | Self-playing Tetris with all seven tetrominoes |
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
 | `components/maze/` | A maze carves itself, gets flooded by a BCM light-wave from the entrance and solved from start to finish; selectable `mode: 5x5` (default, 2 px corridors with 1 px dim walls) or `7x7` (1 px dim corridors with black walls) and `flood_all: true/false` in YAML |

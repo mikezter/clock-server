@@ -34,7 +34,7 @@ namespace snake {
 // In smooth mode (default on BCM panels), render() interpolates sub-step
 // progress between update() ticks: the leading head pixel ramps in, the
 // trailing body gradient slides continuously, the vacated tail cell fades out
-// to black, and the food breathes gently with a dimmer 4-neighbor glow.
+// to black, and the food breathes gently.
 // The game only plays while it is drawn; hidden, it pauses.
 class SnakeGame : public PollingComponent {
  public:
@@ -68,16 +68,11 @@ class SnakeGame : public PollingComponent {
   static constexpr uint32_t FOOD_PULSE_MS = 3600;    // slow, calm breathing period
   static constexpr uint8_t FOOD_MIN_PERC = 176;      // ~69% perceived (~48% duty)
   static constexpr uint8_t FOOD_MAX_PERC = 248;      // ~97% perceived (~95% duty)
-  static constexpr uint8_t FOOD_GLOW_MIN_PERC = 45;  // ~18% perceived (level 8)
-  static constexpr uint8_t FOOD_GLOW_MAX_PERC = 96;  // ~38% perceived (level 36)
 
   static uint16_t fade_len_(uint16_t len);
   static uint8_t perc_to_bcm_(uint32_t perc);
   static uint8_t tail_gradient_(uint32_t pos_256, uint32_t fade_256);
-  static uint32_t food_wave_(uint32_t now);
   static uint8_t food_perc_(uint32_t now);
-  static uint8_t food_glow_perc_(uint32_t now);
-  static void draw_food_glow_(obegraensad_panel::Canvas &canvas, int cell, uint8_t level);
 
   void reset_();
   void place_food_();
@@ -105,7 +100,6 @@ class SnakeGame : public PollingComponent {
   bool ate_last_step_{false};
   int16_t prev_tail_{-1};  // cell vacated on the last non-eating move (-1 = none)
   uint8_t eaten_food_perc_{FOOD_MAX_PERC};
-  uint8_t eaten_glow_perc_{FOOD_GLOW_MIN_PERC};
   uint32_t last_step_ms_{0};
 };
 

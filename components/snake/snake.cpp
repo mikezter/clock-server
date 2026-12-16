@@ -91,30 +91,13 @@ uint8_t SnakeGame::tail_gradient_(uint32_t pos_256, uint32_t fade_256) {
   return (uint8_t) (TAIL_MIN_LEVEL + (((255u - TAIL_MIN_LEVEL) * q) >> 8));
 }
 
-uint32_t SnakeGame::food_wave_(uint32_t now) {
+uint8_t SnakeGame::food_perc_(uint32_t now) {
   const uint32_t half = FOOD_PULSE_MS / 2u;
   const uint32_t ph = now % FOOD_PULSE_MS;
   const uint32_t tri = (ph < half) ? (ph * 256u / half) : ((FOOD_PULSE_MS - ph) * 256u / half);
   // Smoothstep (3t^2 - 2t^3) approximates a cosine wave without sinf/tables.
-  return (tri * tri * (768u - 2u * tri)) >> 16;  // 0..256
-}
-
-uint8_t SnakeGame::food_perc_(uint32_t now) {
-  const uint32_t s = food_wave_(now);
+  const uint32_t s = (tri * tri * (768u - 2u * tri)) >> 16;  // 0..256
   return (uint8_t) (FOOD_MIN_PERC + (((uint32_t) (FOOD_MAX_PERC - FOOD_MIN_PERC) * s) >> 8));
-}
-
-uint8_t SnakeGame::food_glow_perc_(uint32_t now) {
-  const uint32_t s = food_wave_(now);
-  return (uint8_t) (FOOD_GLOW_MIN_PERC + (((uint32_t) (FOOD_GLOW_MAX_PERC - FOOD_GLOW_MIN_PERC) * s) >> 8));
-}
-
-void SnakeGame::draw_food_glow_(obegraensad_panel::Canvas &canvas, int cell, uint8_t level) {
-  if (level == 0)
-    return;
-  const int fx = cell % W, fy = cell / W;
-  for (int d = 0; d < 4; d++)
-    canvas.set_max(fx + DX[d], fy + DY[d], level);
 }
 
 void SnakeGame::mark_(int c, bool on) {
@@ -281,7 +264,6 @@ void SnakeGame::update() {
   this->ate_last_step_ = eats;
   if (eats) {
     this->eaten_food_perc_ = this->food_perc_(this->last_step_ms_);
-    this->eaten_glow_perc_ = this->food_glow_perc_(this->last_step_ms_);
     this->prev_tail_ = -1;
     this->len_++;
   } else {
@@ -363,23 +345,14 @@ void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
           canvas.set(head_c % W, head_c / W, head_level);
       }
 
-      // 4. Gently breathing food + dim 4-neighbor breathing halo.
-      // Fade out the eaten food's halo smoothly across the eating step.
-      if (this->ate_last_step_ && this->len_ > 0 && u < 256u) {
-        const uint32_t gp = ((uint32_t) this->eaten_glow_perc_ * (256u - u)) >> 8;
-        draw_food_glow_(canvas, this->body_[this->head_], perc_to_bcm_(gp));
-      }
+      // 4. Gently breathing food (fades in smoothly when newly placed after eating).
       if (this->food_ >= 0) {
         uint32_t fp = food_perc_(now);
-        uint32_t gp = food_glow_perc_(now);
-        if (this->ate_last_step_ && u < 256u) {
+        if (this->ate_last_step_ && u < 256u)
           fp = (fp * u) >> 8;
-          gp = (gp * u) >> 8;
-        }
-        draw_food_glow_(canvas, this->food_, perc_to_bcm_(gp));
         const uint8_t fl = perc_to_bcm_(fp);
         if (fl > 0)
-          canvas.set_max(this->food_ % W, this->food_ / W, fl);
+          canvas.set(this->food_ % W, this->food_ / W, fl);
       }
       return;
     }
