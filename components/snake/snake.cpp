@@ -61,6 +61,15 @@ void SnakeGame::dump_config() {
   LOG_UPDATE_INTERVAL(this);
 }
 
+void SnakeGame::set_step_ms(uint32_t ms) {
+  if (ms < MIN_STEP_MS)
+    ms = MIN_STEP_MS;
+  if (ms == this->get_update_interval())
+    return;
+  this->set_update_interval(ms);
+  this->start_poller();
+}
+
 uint16_t SnakeGame::fade_len_(uint16_t len) {
   uint16_t n = (len * TAIL_FADE_PCT + 50u) / 100u;
   if (len >= 3 && n < 1)

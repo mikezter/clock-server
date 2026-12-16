@@ -32,6 +32,8 @@ class PollingComponent : public Component {
   virtual void update() = 0;
   void set_update_interval(uint32_t ms) { this->update_interval_ = ms; }
   uint32_t get_update_interval() const { return this->update_interval_; }
+  void start_poller() {}
+  void stop_poller() {}
 
  protected:
   uint32_t update_interval_{1000};

@@ -44,6 +44,8 @@ class SnakeGame : public PollingComponent {
 
   void set_smooth(bool smooth) { this->smooth_ = smooth; }
   bool is_smooth() const { return this->smooth_; }
+  void set_step_ms(uint32_t ms);
+  uint32_t get_step_ms() const { return this->get_update_interval(); }
 
   // Draw the current state into the panel's canvas; call from the display
   // lambda on every frame while Snake is shown.
@@ -59,14 +61,15 @@ class SnakeGame : public PollingComponent {
   static constexpr uint16_t HUNGRY_MOVES = 50;
   static constexpr uint16_t STARVING_MOVES = 100;
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
+  static constexpr uint32_t MIN_STEP_MS = 50;
   static constexpr uint8_t TAIL_FADE_PCT = 70;
   static constexpr uint8_t TAIL_MIN_LEVEL = 24;
-  static constexpr uint8_t TAIL_MIN_PERC = 78;     // perc_to_bcm(78) == 24
+  static constexpr uint8_t TAIL_MIN_PERC = 78;       // perc_to_bcm(78) == 24
   static constexpr uint32_t FOOD_PULSE_MS = 3600;    // slow, calm breathing period
   static constexpr uint8_t FOOD_MIN_PERC = 176;      // ~69% perceived (~48% duty)
   static constexpr uint8_t FOOD_MAX_PERC = 248;      // ~97% perceived (~95% duty)
-  static constexpr uint8_t FOOD_GLOW_MIN_PERC = 64;  // ~25% perceived (level 16)
-  static constexpr uint8_t FOOD_GLOW_MAX_PERC = 136; // ~53% perceived (level 72)
+  static constexpr uint8_t FOOD_GLOW_MIN_PERC = 45;  // ~18% perceived (level 8)
+  static constexpr uint8_t FOOD_GLOW_MAX_PERC = 96;  // ~38% perceived (level 36)
 
   static uint16_t fade_len_(uint16_t len);
   static uint8_t perc_to_bcm_(uint32_t perc);

@@ -76,7 +76,7 @@ The Worker URL (`clock-server.mikezter.workers.dev`) is hardcoded in `obegraensa
 
 **Button:** while an image is shown, it dismisses it (back to the clock, `POST /reset`). On the clock it steps the brightness: off → 1 → 5 → 20 → 60 → 239.
 
-**Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0 = off, 1–239 = PWM 17–255/255), on/off switch, `"Snake Smooth"` switch, "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
+**Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0 = off, 1–239 = PWM 17–255/255), on/off switch, `"Snake Smooth"` switch, `"Snake Step"` slider (50–700 ms, default 200 ms), "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
 
 To use just the driver in your own config:
 

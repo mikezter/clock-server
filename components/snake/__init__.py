@@ -2,7 +2,7 @@
 
     snake:
       id: demo_snake
-      update_interval: 300ms   # one move per interval
+      update_interval: 200ms   # one move per interval
       mode: smooth             # smooth (default) | stepped
 
 The game runs on its own timer while it is shown (it pauses when the display

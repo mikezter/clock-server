@@ -86,7 +86,7 @@ esphome::lava::Lava g_lava;
 std::vector<Anim> g_anims = {
     {"rain", false, &g_rain, nullptr, [](Canvas &c) { g_rain.render(c); }, 0, 0},
     {"tetris", false, &g_tetris, &g_tetris, [](Canvas &c) { g_tetris.render(c); }, 90, 0},
-    {"snake", false, &g_snake, &g_snake, [](Canvas &c) { g_snake.render(c); }, 300, 0},
+    {"snake", false, &g_snake, &g_snake, [](Canvas &c) { g_snake.render(c); }, 200, 0},
     {"life", false, &g_life, &g_life, [](Canvas &c) { g_life.render(c); }, 150, 0},
     {"maze", false, &g_maze, &g_maze, [](Canvas &c) { g_maze.render(c); }, 60, 0},
     {"cube", false, &g_cube, nullptr, [](Canvas &c) { g_cube.render(c); }, 0, 0},
