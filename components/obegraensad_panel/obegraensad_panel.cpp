@@ -85,7 +85,8 @@ void ObegraensadPanel::setup_bcm_() {
   pinMode(this->oe_pin_, OUTPUT);
   GPOS = this->oe_mask_;  // active-low EN HIGH -> LEDs OFF until first frame
 
-  memset(this->bcm_buf_, 0, sizeof(this->bcm_buf_));
+  this->bcm_buf_[0] = {};
+  this->bcm_buf_[1] = {};
   this->bcm_front_ = 0;
   this->bcm_swap_pending_ = false;
   this->bcm_plane_ = Canvas::PLANES - 1;
@@ -94,8 +95,9 @@ void ObegraensadPanel::setup_bcm_() {
   this->apply_brightness_();
 
   g_bcm_instance = this;
-  timer1_isr_init();
-  timer1_attachInterrupt(ObegraensadPanel::bcm_isr_trampoline_);
+  timer1_disable();
+  ETS_FRC_TIMER1_INTR_ATTACH(NULL, NULL);
+  ETS_FRC_TIMER1_NMI_INTR_ATTACH(ObegraensadPanel::bcm_isr_trampoline_);
   timer1_enable(TIM_DIV16, TIM_EDGE, TIM_SINGLE);
   this->bcm_running_ = true;
   timer1_write(BCM_SETTLE_US * BCM_TICKS_PER_US);
@@ -106,8 +108,9 @@ void ObegraensadPanel::stop_bcm() {
 #ifdef USE_ESP8266
   if (!this->bcm_running_)
     return;
+  ETS_FRC_TIMER1_NMI_INTR_ATTACH(NULL);
   timer1_disable();
-  timer1_detachInterrupt();
+  timer1_isr_init();
   GPOS = this->oe_mask_;  // LEDs OFF
   this->bcm_running_ = false;
   g_bcm_instance = nullptr;
@@ -273,18 +276,18 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
       }
       this->bcm_plane_ = next;
       if (this->bcm_off_) {
-        timer1_write(BCM_IDLE_US * BCM_TICKS_PER_US);
+        T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
         return;
       }
       this->bcm_state_ = BcmState::SHIFT_START;
-      timer1_write(static_cast<uint32_t>(this->bcm_settle_us_[next]) * BCM_TICKS_PER_US);
+      T1L = static_cast<uint32_t>(this->bcm_settle_us_[next]) * BCM_TICKS_PER_US;
       return;
     }
 
     case BcmState::SHIFT_START: {
       if (this->bcm_off_) {
         this->bcm_state_ = BcmState::BLANK_SETTLE;
-        timer1_write(BCM_IDLE_US * BCM_TICKS_PER_US);
+        T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
         return;
       }
       while (SPI1CMD & SPIBUSY) {
@@ -296,7 +299,7 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
       __sync_synchronize();
       SPI1CMD |= SPIBUSY;
       this->bcm_state_ = BcmState::LATCH_AND_SHOW;
-      timer1_write(BCM_SHIFT_US * BCM_TICKS_PER_US);
+      T1L = BCM_SHIFT_US * BCM_TICKS_PER_US;
       return;
     }
 
@@ -313,10 +316,10 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
       this->bcm_state_ = BcmState::BLANK_SETTLE;
       if (!this->bcm_off_ && on_us > 0) {
         GPOC = this->oe_mask_;  // LEDs ON
-        timer1_write(static_cast<uint32_t>(on_us) * BCM_TICKS_PER_US);
+        T1L = static_cast<uint32_t>(on_us) * BCM_TICKS_PER_US;
       } else {
         GPOS = this->oe_mask_;
-        timer1_write(BCM_IDLE_US * BCM_TICKS_PER_US);
+        T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
       }
       return;
     }
