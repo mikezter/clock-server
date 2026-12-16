@@ -4,4 +4,4 @@ snake fa3ec6af1f947870
 life 5044ac91f66150ea
 maze 8a7e82255a963a30
 cube fa4e6682ec94e484
-lava b3d6aeb4aafc2e85
+lava 6fc5774df64dd81f
