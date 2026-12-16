@@ -16,7 +16,7 @@ static const char *const TAG = "obegraensad_panel";
 
 // BCM timing constants (4-bit: weights 8:4:2:1, sum = 15 * 320 us = 4800 us -> ~200 Hz).
 static constexpr uint32_t BCM_LSB_US = 320u;
-static constexpr uint32_t BCM_SETTLE_US = 15u;   // 0 mA settle after EN goes HIGH
+static constexpr uint32_t BCM_SETTLE_US = 30u;   // 0 mA settle after EN goes HIGH (>= 21 us needed for rail)
 static constexpr uint32_t BCM_SHIFT_US = 38u;    // 8 MHz HSPI (32 us wire + margin)
 static constexpr uint32_t BCM_MIN_ON_US = 10u;   // >= 50 Timer1 ticks (safe above ISR latency)
 static constexpr uint32_t BCM_IDLE_US = 1000u;   // idle poll while panel is off

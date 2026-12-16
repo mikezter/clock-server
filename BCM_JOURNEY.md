@@ -17,22 +17,22 @@ To get per-pixel grey levels without adding hardware, the panel needed **Binary 
 Instead of fighting `esp8266_pwm` on `GPIO5`, the panel driver (`bcm: true`, `oe_pin: GPIO5`) takes over `EN` and Timer1 (`FRC1`, `TIM_DIV16` = 5 MHz = 0.2 µs/tick) directly. Both **per-pixel BCM weights** and **global brightness dimming** live in one 3-state `IRAM_ATTR` state machine:
 
 ```text
-BLANK_SETTLE  ->  EN = HIGH (0 mA), swap double-buffer at plane 0, wait max(15 µs, off_us - 38 µs)
+BLANK_SETTLE  ->  EN = HIGH (0 mA), swap double-buffer at plane 0, wait max(30 µs, off_us - 38 µs)
 SHIFT_START   ->  Copy 8 pre-packed uint32_t words to SPI1W0..7, kick SPI1CMD |= SPIBUSY, wait 38 µs
 LATCH_AND_SHOW -> Pulse CLA (1 µs via ccount), EN = LOW (LEDs ON), wait on_us[plane]
 ```
 
 ### Why it works cleanly on an 80 MHz ESP8266
 - **Zero busy-waiting in the ISR:** Each state does direct register writes (`GPOS`/`GPOC`, FIFO load, `SPI1CMD`, `T1L`) and returns in ~2–4 µs. At 200 Hz × 4 planes × 3 states = 2,400 IRQs/s, total CPU overhead is **< 1%**.
-- **Guaranteed 0 mA quiet-rail shift on every plane:** `EN` is always HIGH for ≥ 15 µs before every 8 MHz HSPI burst and stays HIGH until after `CLA` latches. No PWM edge collisions, no ground bounce at any brightness `0..100`%.
+- **Guaranteed 0 mA quiet-rail shift on every plane:** `EN` is always HIGH for ≥ 30 µs before every 8 MHz HSPI burst and stays HIGH until after `CLA` latches. No PWM edge collisions, no ground bounce at any brightness `0..100`%. (15 µs left a slight turn-off transient on the first 3–5 shifted bits of plane 3 at ≥ 91% brightness; 21 µs was clean, 30 µs gives comfortable margin.)
 - **Tear-free double buffering:** `ObegraensadPanel::update()` (33 ms main loop) renders all 4 planes into the back buffer (`uint32_t words[4][8]`, 128 B each) and sets `bcm_swap_pending_ = true`. The ISR flips `bcm_front_` atomically at plane 0 (~5 ms).
 - **Zero float math in the ISR:** `apply_brightness_()` precomputes integer `on_us[4]` and `settle_us[4]` in DRAM whenever brightness or a DIP transition changes.
 
-### Timing (`PLANES = 4`, `LSB_US = 320 µs`, `SETTLE_US = 15 µs`, `SHIFT_US = 38 µs`)
+### Timing (`PLANES = 4`, `LSB_US = 320 µs`, `SETTLE_US = 30 µs`, `SHIFT_US = 38 µs`)
 
 | Global Brightness | Plane 0–3 ON (µs) | Frame Period | Refresh |
 |---|---|---|---|
-| **100%** | `2560, 1280, 640, 320` | 5,012 µs | **199.5 Hz** (95.8% peak duty) |
+| **100%** | `2560, 1280, 640, 320` | 5,072 µs | **197.2 Hz** (94.6% peak duty) |
 | **50%** (slider ~70%) | `1280, 640, 320, 160` | 4,800 µs | **208.3 Hz** |
 | **Min (~3.1%, slider 1%)** | `80, 40, 20, 10` | 4,800 µs | **208.3 Hz** (all 4 planes active) |
 | **0% (off)** | `EN` held HIGH | 1 ms idle poll | 0 mA, SPI idle |
