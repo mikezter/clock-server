@@ -43,7 +43,7 @@ during a brightness-dip transition.
   runs the panel's own transition code (`--transition dissolve|wipe|fall|dip`
   forces a kind, `wipe-left` … `fall-bottom` also its direction, where the new
   picture comes from; `--no-transitions` turns them off). Intervals default to the
-  values in `obegraensad-clock.yaml` (`--interval tetris=50` overrides; `--snake-mode smooth|stepped` switches Snake's mode).
+  values in `obegraensad-clock.yaml` (`--interval tetris=50` overrides; `--snake-mode smooth|stepped` switches Snake's mode; `--maze-mode 5x5|7x7` and `--maze-flood-all` configure Maze).
   A new animation: add its directory to `ANIMS` in `host/Makefile` and an
   entry in `g_anims` in `host/main.cpp`.
 - `sources/` (Go): bitmaps that are not animations. `img <id>` fetches from
@@ -53,7 +53,7 @@ during a brightness-dip transition.
   bit-exact against FreeType for every HH:MM. `--stream S` writes a frame
   stream instead of 16 rows.
 - `view/` (Go): `--term` (live, half-block characters), `--gif`, `--sheet`;
-  `--start`/`--end` cut, `--speed` changes the playback rate.
+  `--start`/`--end` cut, `--speed` changes the playback rate. Applies sRGB gamma 2.2 so linear BCM grey levels match the real panel.
 - The Go tools are one module (`sim/go.mod`, only `golang.org/x/image`) like
   `climate/`; Python stays in the repo for ESPHome alone.
 - `golden.sh`: hashes 60 s of each animation (seed 1, 12:34; list in the script) against

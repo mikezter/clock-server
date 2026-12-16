@@ -29,7 +29,8 @@ func ledColour(v int) color.RGBA {
 	if v == 0 {
 		return ledOff
 	}
-	return color.RGBA{uint8(40 + v*215/255), uint8(30 + v*190/255), uint8(20 + v*140/255), 255}
+	g := srgbLevel(v)
+	return color.RGBA{uint8(40 + g*215/255), uint8(30 + g*190/255), uint8(20 + g*140/255), 255}
 }
 
 // dot is the mask of one LED's round spot in a scale x scale cell.

@@ -22,7 +22,7 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; 70% tail fade, default `smooth` mode (sub-pixel BCM glide + gently breathing food with halo) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
 | `components/tetris/` | Self-playing Tetris with all seven tetrominoes |
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
-| `components/maze/` | A maze carves itself, gets flooded from the entrance and solved |
+| `components/maze/` | A maze carves itself, gets flooded by a BCM light-wave from the entrance and solved from start to finish; selectable `mode: 5x5` (default, 2 px corridors with 1 px dim walls) or `7x7` (1 px dim corridors with black walls) and `flood_all: true/false` in YAML |
 | `components/cube/` | Rotating wireframe cube with hidden edges removed |
 | `sim/` | Host simulator: runs the animations on the PC, terminal/GIF output (`sim/README.md`) |
 | `worker/` | Cloudflare Worker: control page, pixel editor, image library, panel state |

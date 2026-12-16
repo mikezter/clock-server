@@ -13,6 +13,7 @@
 //
 //   animsim [--seed N] [--time HH:MM[:SS] | --no-time] [--frame-ms N]
 //           [--interval NAME=MS] [--snake-mode smooth|stepped]
+//           [--maze-mode 5x5|7x7] [--maze-flood-all]
 //           [--transition KIND | --no-transitions]
 //           --scene SPEC [--scene SPEC ...]
 //
@@ -224,6 +225,17 @@ int main(int argc, char **argv) {
       } else {
         die("--snake-mode needs smooth or stepped, got %s", v.c_str());
       }
+    } else if (a == "--maze-mode") {
+      std::string v = value();
+      if (v == "5x5") {
+        g_maze.set_mode(esphome::maze::Maze::Mode::WIDE_5X5);
+      } else if (v == "7x7") {
+        g_maze.set_mode(esphome::maze::Maze::Mode::DENSE_7X7);
+      } else {
+        die("--maze-mode needs 5x5 or 7x7, got %s", v.c_str());
+      }
+    } else if (a == "--maze-flood-all") {
+      g_maze.set_flood_all(true);
     } else {
       die("unknown argument %s", a.c_str());
     }

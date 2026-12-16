@@ -43,11 +43,13 @@ life:
   time_id: ntp_time
   update_interval: 150ms
 
-# Maze (image 14): carves itself, gets flooded and solved, one step per
-# update_interval.
+# Maze (image 14): carves itself, gets flooded and solved with BCM grey levels.
+# mode: 5x5 (default, 2 px corridors, 1 px dim walls) or 7x7 (1 px dim corridors, black walls).
+# flood_all: false stops the BFS wave at the exit; true explores the whole maze first.
 maze:
   id: demo_maze
-  update_interval: 60ms
+  mode: 5x5
+  flood_all: false
 
 # Rotating wireframe cube (image 15), timed by the clock.
 cube:

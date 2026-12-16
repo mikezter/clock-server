@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -177,12 +178,24 @@ func selectFrames(frames iter.Seq[frame], start, end float64) iter.Seq[frame] {
 	}
 }
 
+// srgbLevel converts a linear BCM LED duty cycle (0..255) to an sRGB display
+// value (0..255) using gamma 2.2 so dim grey levels match the real panel.
+func srgbLevel(v int) int {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	return int(math.Round(math.Pow(float64(v)/255.0, 1.0/2.2) * 255.0))
+}
+
 // ansiFrame draws two LED rows per text line with upper half blocks.
 func ansiFrame(lv *levels) string {
 	var b strings.Builder
 	for y := 0; y < size; y += 2 {
 		for x := range size {
-			top, bot := lv[y][x], lv[y+1][x]
+			top, bot := srgbLevel(lv[y][x]), srgbLevel(lv[y+1][x])
 			fmt.Fprintf(&b, "\x1b[38;2;%d;%d;0m\x1b[48;2;%d;%d;0m▀", top, top/4, bot, bot/4)
 		}
 		b.WriteString("\x1b[0m\n")
