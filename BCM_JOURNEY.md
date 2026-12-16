@@ -1,6 +1,6 @@
 # BCM Grey Levels on an ESP8266 at 8 MHz HSPI
 
-*Engineering notes from adding Binary Code Modulation (BCM), safe multi-bit/FPS presets, and greyscale animations to the IKEA OBEGRÄNSAD 16×16 LED matrix on a Wemos D1 Mini, 2026-12-16.*
+*Engineering notes from adding Binary Code Modulation (BCM) and safe multi-bit/FPS presets to the IKEA OBEGRÄNSAD 16×16 LED matrix on a Wemos D1 Mini, 2026-12-16.*
 
 ---
 
@@ -93,19 +93,6 @@ Inside the `IRAM_ATTR` handler, re-arming is a single register write (`T1L = tic
 
 ---
 
-## Greyscale animations built on BCM
+## Animations
 
-- **Matrix Rain (`img: 8`, `components/matrix_rain/`):** Trailing glyphs now decay along a quadratic perceptual curve (capped at `180/255` so full-brightness drop heads and held time digits pop clearly), while keeping per-cell `cut_` thresholds for shimmering glyph gaps and falling back to 1-bit when `PLANES == 1`.
-- **Snake (`img: 10`, `components/snake/`):** Trailing 40% of the snake's body fades with a quadratic perceptual ramp down to `TAIL_MIN_LEVEL = 24` (dim-but-visible tail tip), replacing the old 1-bit `chasing_tail_()` dark-head hack.
-- **Life (`img: 13`, `components/life/`):** Dying cells show one generation of dimmed afterglow (`AFTERGLOW_LEVEL = 64`).
-- **Cube (`img: 15`, `components/cube/`):** Upgraded from integer-snapped binary Bresenham lines to sub-pixel **Xiaolin Wu anti-aliased** edges with per-pixel **Z-depth shading** (bright near edges `145..255`, dimmed translucent back edges `32..88`) and subtle front-vertex highlights.
-- **Lava (`img: 17`, `components/lava/`, Worker button `🫧 Lava`):** 4 soft metaballs on incommensurate Lissajous orbits with breathing radii + a subtle diagonal shoreline wave, mapped through a soft-threshold smoothstep curve for bright cores, feathered edges, and dimmed merging bridges.
-
-All animations are timed by `millis()` or their own `PollingComponent::update_interval`, so switching `bcm_preset` and `display_update_interval` works transparently across both firmware and `sim/`.
-
----
-
-## Possible next steps
-
-- **Temporal dithering (FRC):** At 60 fps + 7-bit BCM, frame-rate control across consecutive frames could add another ~1–2 bits of perceived shadow smoothness if ever desired.
-- **Merge `bcm` into `master`** once happy with the brightness curve and animations.
+Several firmware animations (matrix rain, snake, life, cube, and lava) use BCM grey levels for trails, shading, and anti-aliasing. All animations are timed by `millis()` or their own `PollingComponent::update_interval`, so switching `bcm_preset` and `display_update_interval` works transparently across both firmware and `sim/`.
