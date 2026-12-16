@@ -52,6 +52,10 @@ maze:
 cube:
   id: demo_cube
 
+# Organic morphing metaballs (image 17), timed by the clock.
+lava:
+  id: demo_lava
+
 wifi:
   ap:
     ssid: "${name} Fallback"
@@ -76,8 +80,8 @@ worker_sync:
   # 0 = clock, 1..7, 12 (drawing) and 16 (weather) = bitmap from the Worker,
   # the ids below = animations in the firmware, 11 = all white (disabled:
   # WiFi dropped).
-  max_image: 16
-  animations: [8, 9, 10, 13, 14, 15]
+  max_image: 17
+  animations: [8, 9, 10, 13, 14, 15, 17]
   disabled: [11]
 
 script:
@@ -148,6 +152,7 @@ display:
           case 13: id(game_of_life).render(canvas); break;
           case 14: id(demo_maze).render(canvas);    break;
           case 15: id(demo_cube).render(canvas);    break;
+          case 17: id(demo_lava).render(canvas);    break;
           default:
             // bitmap from the Worker (1..7, 12, 16)
             id(panel).set_bitmap(id(worker).rows());

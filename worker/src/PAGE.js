@@ -70,6 +70,7 @@ export const PAGE = `<!doctype html>
     { img:13, ico:"🧬", lbl:"Life" },
     { img:14, ico:"🌀", lbl:"Maze" },
     { img:15, ico:"🧊", lbl:"Cube" },
+    { img:17, ico:"🫧", lbl:"Lava" },
   ];
   const TTL = 60; // seconds
   const grid = document.getElementById("grid");

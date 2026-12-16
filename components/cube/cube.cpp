@@ -46,22 +46,71 @@ static float sin_turn(uint32_t p) {
   return a * (1.0f - a2 / 6.0f * (1.0f - a2 / 20.0f * (1.0f - a2 / 42.0f)));
 }
 
-static void line(obegraensad_panel::Canvas &canvas, int x0, int y0, int x1, int y1, uint8_t level) {
-  const int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-  const int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-  int err = dx + dy;
-  for (;;) {
-    canvas.set(x0, y0, level);
-    if (x0 == x1 && y0 == y1)
-      return;
-    const int e2 = 2 * err;
-    if (e2 >= dy) {
-      err += dy;
-      x0 += sx;
-    }
-    if (e2 <= dx) {
-      err += dx;
-      y0 += sy;
+static inline void plot_max(uint8_t buf[16][16], int x, int y, float level) {
+  if ((unsigned) x >= 16u || (unsigned) y >= 16u || level <= 0.5f)
+    return;
+  uint8_t v = level >= 255.0f ? 255u : (uint8_t) (level + 0.5f);
+  if (v > buf[y][x])
+    buf[y][x] = v;
+}
+
+static inline float depth_level(float z, bool is_front) {
+  // z in roughly [-5.9, +5.9], negative = closer to eye at -VIEW_DISTANCE.
+  float d = (5.8f - z) / 11.6f;
+  if (d < 0.0f)
+    d = 0.0f;
+  else if (d > 1.0f)
+    d = 1.0f;
+  return is_front ? (145.0f + 110.0f * d) : (32.0f + 56.0f * d);
+}
+
+// Xiaolin Wu sub-pixel anti-aliased line with per-pixel Z-depth shading.
+static void line_aa(uint8_t buf[16][16], float x0, float y0, float z0, float x1, float y1, float z1, bool is_front) {
+  const bool steep = fabsf(y1 - y0) > fabsf(x1 - x0);
+  if (steep) {
+    float t;
+    t = x0; x0 = y0; y0 = t;
+    t = x1; x1 = y1; y1 = t;
+  }
+  if (x0 > x1) {
+    float t;
+    t = x0; x0 = x1; x1 = t;
+    t = y0; y0 = y1; y1 = t;
+    t = z0; z0 = z1; z1 = t;
+  }
+  const float dx = x1 - x0;
+  const float dy = y1 - y0;
+  const float dz = z1 - z0;
+  const int ix0 = (int) floorf(x0 + 0.5f);
+  const int ix1 = (int) floorf(x1 + 0.5f);
+
+  if (ix0 == ix1) {
+    const float lvl = depth_level(0.5f * (z0 + z1), is_front);
+    const int iy = (int) floorf(0.5f * (y0 + y1) + 0.5f);
+    if (steep)
+      plot_max(buf, iy, ix0, lvl);
+    else
+      plot_max(buf, ix0, iy, lvl);
+    return;
+  }
+
+  for (int x = ix0; x <= ix1; x++) {
+    float u = dx > 1e-4f ? ((float) x - x0) / dx : 0.0f;
+    if (u < 0.0f)
+      u = 0.0f;
+    else if (u > 1.0f)
+      u = 1.0f;
+    const float y = y0 + dy * u;
+    const float z = z0 + dz * u;
+    const float base = depth_level(z, is_front);
+    const int iy = (int) floorf(y);
+    const float frac = y - (float) iy;
+    if (steep) {
+      plot_max(buf, iy, x, base * (1.0f - frac));
+      plot_max(buf, iy + 1, x, base * frac);
+    } else {
+      plot_max(buf, x, iy, base * (1.0f - frac));
+      plot_max(buf, x, iy + 1, base * frac);
     }
   }
 }
@@ -84,20 +133,18 @@ void Cube::render(obegraensad_panel::Canvas &canvas) {
   };
 
   float world[8][3];
-  int px[8], py[8];
+  float fx[8], fy[8];
   for (int i = 0; i < 8; i++) {
     const float v[3] = {(i & 1) ? s : -s, (i & 2) ? s : -s, (i & 4) ? s : -s};
     for (int k = 0; k < 3; k++)
       world[i][k] = r[k][0] * v[0] + r[k][1] * v[1] + r[k][2] * v[2];
     const float f = VIEW_DISTANCE / (VIEW_DISTANCE + world[i][2]);
-    px[i] = (int) floorf(8.0f + world[i][0] * f);
-    py[i] = (int) floorf(8.0f + world[i][1] * f);
+    fx[i] = 7.5f + world[i][0] * f;
+    fy[i] = 7.5f + world[i][1] * f;
   }
 
   // Face (axis k, side +/-) is visible if its outward normal points toward
   // the eye at (0, 0, -VIEW_DISTANCE): normal . (face centre - eye) < 0.
-  // The outward normal of the side is +/- column k of R; the face centre is
-  // that normal times s.
   bool visible[3][2];
   for (int k = 0; k < 3; k++) {
     for (int side = 0; side < 2; side++) {
@@ -108,9 +155,8 @@ void Cube::render(obegraensad_panel::Canvas &canvas) {
     }
   }
 
-  // An edge is in front if one of its two faces is visible. The faces of an
-  // edge along axis a are the sides of the two other axes its vertices share.
   bool front[12];
+  bool front_vert[8]{};
   for (int e = 0; e < 12; e++) {
     const int a = EDGES[e][0], b = EDGES[e][1];
     const int axis = __builtin_ctz(a ^ b);
@@ -118,13 +164,29 @@ void Cube::render(obegraensad_panel::Canvas &canvas) {
     for (int k = 0; k < 3; k++)
       if (k != axis && visible[k][(a >> k) & 1])
         front[e] = true;
+    if (front[e]) {
+      front_vert[a] = true;
+      front_vert[b] = true;
+    }
   }
-  // Back edges first, so the front edges win where they cross.
-  for (int pass = 0; pass < 2; pass++)
-    for (int e = 0; e < 12; e++)
-      if (front[e] == (pass == 1))
-        line(canvas, px[EDGES[e][0]], py[EDGES[e][0]], px[EDGES[e][1]], py[EDGES[e][1]],
-             front[e] ? obegraensad_panel::Canvas::FULL : BACK_LEVEL);
+
+  uint8_t buf[16][16]{};
+  for (int e = 0; e < 12; e++) {
+    const int a = EDGES[e][0], b = EDGES[e][1];
+    line_aa(buf, fx[a], fy[a], world[a][2], fx[b], fy[b], world[b][2], front[e]);
+  }
+  // Subtle vertex emphasis on front corners to anchor the 3D silhouette.
+  for (int i = 0; i < 8; i++) {
+    if (front_vert[i]) {
+      const float boost = depth_level(world[i][2], true) + 25.0f;
+      plot_max(buf, (int) floorf(fx[i] + 0.5f), (int) floorf(fy[i] + 0.5f), boost);
+    }
+  }
+
+  for (int y = 0; y < 16; y++)
+    for (int x = 0; x < 16; x++)
+      if (buf[y][x] > 0)
+        canvas.set(x, y, buf[y][x]);
 }
 
 }  // namespace cube

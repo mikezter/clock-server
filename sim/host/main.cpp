@@ -33,6 +33,7 @@
 #include "esphome/components/obegraensad_panel/transition.h"
 #include "esphome/components/time/real_time_clock.h"
 #include "cube/cube.h"
+#include "lava/lava.h"
 #include "life/life.h"
 #include "matrix_rain/matrix_rain.h"
 #include "maze/maze.h"
@@ -77,6 +78,7 @@ esphome::snake::SnakeGame g_snake;
 esphome::life::Life g_life;
 esphome::maze::Maze g_maze;
 esphome::cube::Cube g_cube;
+esphome::lava::Lava g_lava;
 
 // Intervals as in obegraensad-clock.yaml; override with --interval NAME=MS.
 std::vector<Anim> g_anims = {
@@ -86,6 +88,7 @@ std::vector<Anim> g_anims = {
     {"life", false, &g_life, &g_life, [](Canvas &c) { g_life.render(c); }, 150, 0},
     {"maze", false, &g_maze, &g_maze, [](Canvas &c) { g_maze.render(c); }, 60, 0},
     {"cube", false, &g_cube, nullptr, [](Canvas &c) { g_cube.render(c); }, 0, 0},
+    {"lava", false, &g_lava, nullptr, [](Canvas &c) { g_lava.render(c); }, 0, 0},
 };
 
 struct Scene {
