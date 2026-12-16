@@ -116,6 +116,28 @@ describe("clock-server", () => {
 		}
 	});
 
+	it("POST /weather-now honors custom ttl including 0 (indefinite)", async () => {
+		const om = { current: { temperature_2m: 12, weather_code: 0, is_day: 1 }, hourly: { temperature_2m: [12, 12, 12, 12] } };
+		fetchMock.activate();
+		fetchMock.disableNetConnect();
+		fetchMock.get("https://api.open-meteo.com").intercept({ path: /^\/v1\/forecast\?/ }).reply(200, JSON.stringify(om));
+		const now = Date.now();
+		try {
+			const r = await post("/weather-now", { ttl: 0 });
+			expect(r.status).toBe(200);
+			fetchMock.assertNoPendingInterceptors();
+		} finally {
+			fetchMock.deactivate();
+		}
+		const realNow = Date.now;
+		Date.now = () => now + 3_600_000;
+		try {
+			expect(await text("/state")).toMatch(/^16 \d+$/);
+		} finally {
+			Date.now = realNow;
+		}
+	});
+
 	it("weatherFrame draws the trend dot right of the number", () => {
 		const rows = weatherFrame({ temp: 3, in3h: 5, code: 0, day: true });
 		const plain = weatherFrame({ temp: 3, in3h: 3, code: 0, day: true });

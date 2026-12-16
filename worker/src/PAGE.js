@@ -41,14 +41,19 @@ export const PAGE = `<!doctype html>
   .chips button:disabled:hover { border-color:var(--line); }
   .draw-link a { color:var(--accent); text-decoration:none; }
   .draw-link a:hover { text-decoration:underline; }
+  @media (min-width:600px) {
+    .grid { grid-template-columns:repeat(3,1fr); max-width:576px; }
+    .trans { max-width:576px; }
+  }
 </style>
 </head>
 <body>
   <h1>Obegränsad Display</h1>
-  <p class="sub">Tap to push to the clock · reverts after 60s</p>
+  <p class="sub" id="sub">Tap to push to the clock · reverts after 1m</p>
   <div class="trans">
     <div class="chips" id="kinds"></div>
     <div class="chips" id="dirs"></div>
+    <div class="chips" id="ttls"></div>
   </div>
   <div class="grid" id="grid"></div>
   <div id="status"></div>
@@ -72,9 +77,20 @@ export const PAGE = `<!doctype html>
     { img:15, ico:"🧊", lbl:"Cube" },
     { img:17, ico:"🫧", lbl:"Lava" },
   ];
-  const TTL = 60; // seconds
+  const TTLS = [
+    { s:30, lbl:"30s" },
+    { s:60, lbl:"1m" },
+    { s:300, lbl:"5m" },
+    { s:900, lbl:"15m" },
+    { s:3600, lbl:"1h" },
+    { s:0, lbl:"∞" },
+  ];
   const grid = document.getElementById("grid");
   const status = document.getElementById("status");
+  const sub = document.getElementById("sub");
+
+  const savedTtl = localStorage.getItem("ttl");
+  let ttl = savedTtl !== null && TTLS.some(i => i.s === Number(savedTtl)) ? Number(savedTtl) : 60;
 
   // Transition into the image, sent as kind * 4 + direction (0 = random).
   // Directions (code) say where the new picture comes from; the arrows show
@@ -110,10 +126,24 @@ export const PAGE = `<!doctype html>
   }
   showTrans();
 
+  const ttlBtns = TTLS.map(item => chip("ttls", item.lbl, () => { ttl = item.s; showTtl(); }));
+  function ttlLabel(s) {
+    const item = TTLS.find(i => i.s === s);
+    return item ? item.lbl : s + "s";
+  }
+  function showTtl() {
+    localStorage.setItem("ttl", String(ttl));
+    ttlBtns.forEach((b, i) => b.classList.toggle("on", TTLS[i].s === ttl));
+    sub.textContent = ttl > 0
+      ? "Tap to push to the clock · reverts after " + ttlLabel(ttl)
+      : "Tap to push to the clock · stays until dismissed";
+  }
+  showTtl();
+
   IMAGES.forEach(item => {
     const b = document.createElement("button");
     b.innerHTML = '<span class="ico">'+item.ico+'</span><span class="lbl">'+item.lbl+'</span>';
-    b.onclick = () => send(item.img, TTL, item.lbl);
+    b.onclick = () => send(item.img, ttl, item.lbl);
     grid.appendChild(b);
   });
   // Persistent "back to clock" button.
@@ -135,11 +165,11 @@ export const PAGE = `<!doctype html>
       const r = await fetch("/weather-now", {
         method:"POST",
         headers:{ "Content-Type":"application/json" },
-        body: JSON.stringify({ transition: transitionCode() }),
+        body: JSON.stringify({ transition: transitionCode(), ttl }),
       });
       if (!r.ok) throw new Error(r.status);
       const w = await r.json();
-      status.textContent = "Weather " + Math.round(w.temp) + "° sent ✓ (reverts in " + TTL + "s)";
+      status.textContent = "Weather " + Math.round(w.temp) + "° sent ✓" + (ttl > 0 ? " (reverts in " + ttlLabel(ttl) + ")" : " (stays until dismissed)");
     } catch (e) {
       status.textContent = "Failed: " + e.message;
     }
@@ -154,7 +184,7 @@ export const PAGE = `<!doctype html>
         body: JSON.stringify({ img, ttl, transition: transitionCode() }),
       });
       if (!r.ok) throw new Error(r.status);
-      status.textContent = label + " sent ✓" + (ttl>0 ? " (reverts in "+ttl+"s)" : "");
+      status.textContent = label + " sent ✓" + (ttl > 0 ? " (reverts in " + ttlLabel(ttl) + ")" : " (stays until dismissed)");
     } catch (e) {
       status.textContent = "Failed: " + e.message;
     }

@@ -202,7 +202,7 @@ export default {
       });
     }
 
-    // --- Current weather (Open-Meteo) as image 16, for DEFAULT_TTL ---
+    // --- Current weather (Open-Meteo) as image 16 ---
     if (url.pathname === "/weather-now" && request.method === "POST") {
       let body = {};
       try {
@@ -215,7 +215,8 @@ export default {
         return new Response("weather: " + e.message, { status: 502, headers: cors });
       }
       const rows = weatherFrame(w);
-      await panel.setWeather(rows, transitionOf(body.transition), DEFAULT_TTL);
+      const ttl = Number.isInteger(body.ttl) ? body.ttl : DEFAULT_TTL;
+      await panel.setWeather(rows, transitionOf(body.transition), ttl);
       return new Response(JSON.stringify({ ok: true, temp: w.temp, code: w.code, rows }), {
         headers: { "Content-Type": "application/json", ...cors },
       });

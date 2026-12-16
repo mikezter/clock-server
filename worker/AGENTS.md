@@ -16,9 +16,9 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
     change icons there, then deploy the Worker and rebuild `panel-climate`
   - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>, transition?:<int>}`
   - `POST /reset`  → back to the clock immediately (device dismiss signal)
-  - `POST /weather-now` → body `{transition?}`: the Worker fetches Open-Meteo (Berlin, like `panel-climate`'s
+  - `POST /weather-now` → body `{transition?, ttl?}`: the Worker fetches Open-Meteo (Berlin, like `panel-climate`'s
     defaults) and shows the frame as image 16 (own slot `weather_img`/`weather_rev`, the drawing stays)
-    for 60 s, then the clock. Drawing logic in `src/weather.js`, a copy of `weatherFrame()` in
+    for `ttl` seconds (default 60 s, `0` = until dismissed), then the clock. Drawing logic in `src/weather.js`, a copy of `weatherFrame()` in
     `climate/weather.go` (no stale dot). Button "Weather now" on `/`
   - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns plain text:
     `"<img>"`, `"12 <rev>"`/`"16 <rev>"`, or with a chosen transition `"<img> <rev> <transition>"` (rev 0 except for 12 and 16)
