@@ -104,7 +104,11 @@ func writeGIF(frames iter.Seq[frame], path string, scale int, speed float64) {
 	if len(distinct) == 0 {
 		cli.Die("no frames")
 	}
-	durations = append(durations, 33)
+	lastDur := 16
+	if len(durations) > 0 {
+		lastDur = durations[len(durations)-1]
+	}
+	durations = append(durations, lastDur)
 
 	g := &gif.GIF{LoopCount: 0}
 	// GIF timing is in 10 ms steps: carry the rounding error to the next frame.

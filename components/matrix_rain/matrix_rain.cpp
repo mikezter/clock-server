@@ -227,17 +227,36 @@ void MatrixRain::render(obegraensad_panel::Canvas &canvas) {
   if (every(now, this->last_spawn_, SPAWN_MS))
     this->spawn_rain_();
 
-  // On/off by the per-cell cut, drawn at full brightness. (With grey levels
-  // (Canvas::PLANES > 1) level_ could be drawn as is, but with one plane a
-  // level below 128 would be dark, so it stays binary here.)
-  for (int y = 0; y < SIZE; y++)
-    for (int x = 0; x < SIZE; x++)
-      if (this->held_(x, y) || this->level_[y][x] > this->cut_[y][x])
-        canvas.set(x, y);
-  // Heads are always lit, even where their glyph has a gap.
+  if constexpr (obegraensad_panel::Canvas::PLANES > 1) {
+    // Greyscale trails: held digits and drop heads shine at full brightness,
+    // while trailing cells decay smoothly along a quadratic perceptual curve
+    // (capped below FULL so the leading drop heads pop) and still respect
+    // per-cell cut_ thresholds for shimmering glyph gaps.
+    static constexpr uint32_t TRAIL_MAX = 180u;
+    for (int y = 0; y < SIZE; y++) {
+      for (int x = 0; x < SIZE; x++) {
+        if (this->held_(x, y)) {
+          canvas.set(x, y, obegraensad_panel::Canvas::FULL);
+        } else if (this->level_[y][x] > this->cut_[y][x]) {
+          const uint32_t l = this->level_[y][x];
+          const uint32_t q = (l * l) >> 8;  // quadratic perceptual decay
+          const uint8_t out = (uint8_t) ((q * TRAIL_MAX) >> 8);
+          if (out > 0)
+            canvas.set(x, y, out);
+        }
+      }
+    }
+  } else {
+    // 1-bit fallback: on/off by the per-cell cut, drawn at full brightness.
+    for (int y = 0; y < SIZE; y++)
+      for (int x = 0; x < SIZE; x++)
+        if (this->held_(x, y) || this->level_[y][x] > this->cut_[y][x])
+          canvas.set(x, y);
+  }
+  // Heads are always lit at full brightness, even where their glyph has a gap.
   for (auto &d : this->drops_)
     if (d.active && d.y >= 0)
-      canvas.set(d.x, d.y);
+      canvas.set(d.x, d.y, obegraensad_panel::Canvas::FULL);
 }
 
 }  // namespace matrix_rain

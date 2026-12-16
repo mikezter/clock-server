@@ -12,14 +12,19 @@ namespace obegraensad_panel {
 // when it turns the canvas into its shift-register frame.
 //
 // A pixel has a brightness level 0..255, stored as PLANES bit planes (plane 0
-// = most significant bit). With PLANES = 4 (4-bit BCM, 16 grey levels), the
-// top 4 bits of `level` are stored in plane[0..3] and shifted out with 8:4:2:1
-// weighted on-times by the panel driver.
+// = most significant bit). With PLANES = 7 (7-bit BCM, 128 grey levels), the
+// top 7 bits of `level` are stored in plane[0..6] and shifted out with binary
+// weighted on-times by the panel driver. Override at compile time with
+// -DOBEGRAENSAD_BCM_PLANES=N (set automatically by display.py from bcm_preset).
 // Header-only and free of ESPHome dependencies, so the host simulator uses
 // the very same code.
+#ifndef OBEGRAENSAD_BCM_PLANES
+#define OBEGRAENSAD_BCM_PLANES 7
+#endif
+
 struct Canvas {
   static constexpr int SIZE = 16;
-  static constexpr int PLANES = 4;
+  static constexpr int PLANES = OBEGRAENSAD_BCM_PLANES;
   static constexpr uint8_t FULL = 255;
 
   uint16_t plane[PLANES][SIZE]{};

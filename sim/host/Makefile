@@ -14,6 +14,9 @@ OUT      := ../build/animsim
 CXX      ?= g++
 CXXFLAGS ?= -std=gnu++20 -O2 -Wall -Wextra -Wno-unused-parameter
 CPPFLAGS += -I../stubs -I$(ROOT)/components
+ifdef PLANES
+CPPFLAGS += -DOBEGRAENSAD_BCM_PLANES=$(PLANES)
+endif
 
 $(OUT): $(SRCS) $(HDRS) Makefile
 	@mkdir -p $(dir $@)

@@ -14,14 +14,14 @@ namespace obegraensad_panel {
 
 static const char *const TAG = "obegraensad_panel";
 
-// BCM timing constants (4-bit: weights 8:4:2:1, sum = 15 * 320 us = 4800 us -> ~200 Hz).
-static constexpr uint32_t BCM_LSB_US = 320u;
+// BCM timing constants (LSB ON-time is configured per preset via set_bcm_lsb_us()).
 static constexpr uint32_t BCM_SETTLE_US = 30u;   // 0 mA settle after EN goes HIGH (>= 21 us needed for rail)
 static constexpr uint32_t BCM_SHIFT_US = 38u;    // 8 MHz HSPI (32 us wire + margin)
 static constexpr uint32_t BCM_MIN_ON_US = 10u;   // >= 50 Timer1 ticks (safe above ISR latency)
 static constexpr uint32_t BCM_IDLE_US = 1000u;   // idle poll while panel is off
 static constexpr uint32_t BCM_TICKS_PER_US = 5u; // TIM_DIV16 = 80 MHz / 16 = 5 MHz
 static constexpr uint32_t BCM_LATCH_CYCLES = 80u; // ~1 us at 80 MHz CPU
+static constexpr float BCM_MIN_GLOBAL_DUTY = 0.03f;  // ~3% night-mode floor across all presets
 
 #ifdef USE_ESP8266
 static ObegraensadPanel *g_bcm_instance = nullptr;
@@ -143,8 +143,11 @@ void ObegraensadPanel::dump_config() {
   ESP_LOGCONFIG(TAG, "  Panel rotation: %d°", quarter_turns(this->panel_rotation_) * 90);
   ESP_LOGCONFIG(TAG, "  Transitions: %s", YESNO(this->transitions_));
   if (this->use_bcm_) {
-    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, ~200 Hz)", Canvas::PLANES, 1 << Canvas::PLANES,
-                  this->oe_pin_);
+    const uint32_t period_us =
+        ((1u << Canvas::PLANES) - 1u) * this->bcm_lsb_us_ + Canvas::PLANES * (BCM_SETTLE_US + BCM_SHIFT_US);
+    const uint32_t hz = period_us > 0 ? (1000000u + period_us / 2u) / period_us : 0u;
+    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz)", Canvas::PLANES,
+                  1 << Canvas::PLANES, this->oe_pin_, this->bcm_lsb_us_, hz);
   } else {
     ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
   }
@@ -193,17 +196,29 @@ void ObegraensadPanel::apply_brightness_() {
       this->bcm_off_ = true;
       return;
     }
-    // Natural quadratic gamma curve, floored at MIN_ON_US / LSB_US (~3.1%) so
-    // all 4 bit planes keep exact 8:4:2:1 ratios even at the dimmest setting.
-    constexpr float min_duty = static_cast<float>(BCM_MIN_ON_US) / static_cast<float>(BCM_LSB_US);
+    // Natural quadratic gamma curve down to BCM_MIN_GLOBAL_DUTY (~3%).
+    // Planes whose scaled ON-time drops below BCM_MIN_ON_US (10 us) are
+    // gracefully skipped (on_us = 0) and their slot time is folded into
+    // plane 0's blank settle so BCM refresh stays constant (~200 Hz) while
+    // all active MSB planes keep exact binary ratios.
+    const uint32_t msb_slot = this->bcm_lsb_us_ << (Canvas::PLANES - 1);
+    const float msb_min_duty = static_cast<float>(BCM_MIN_ON_US) / static_cast<float>(msb_slot);
+    const float min_duty = msb_min_duty > BCM_MIN_GLOBAL_DUTY ? msb_min_duty : BCM_MIN_GLOBAL_DUTY;
     const float duty = min_duty + (1.0f - min_duty) * (level * level);
     uint16_t on_us[Canvas::PLANES];
     uint16_t settle_us[Canvas::PLANES];
+    uint32_t dropped_us = 0;
     for (int p = 0; p < Canvas::PLANES; p++) {
-      const uint32_t slot = BCM_LSB_US << (Canvas::PLANES - 1 - p);
+      const uint32_t slot = this->bcm_lsb_us_ << (Canvas::PLANES - 1 - p);
       uint32_t on = static_cast<uint32_t>(duty * static_cast<float>(slot) + 0.5f);
-      if (on < BCM_MIN_ON_US)
+      if (p == 0 && on < BCM_MIN_ON_US)
         on = BCM_MIN_ON_US;
+      if (on < BCM_MIN_ON_US) {
+        on_us[p] = 0u;
+        settle_us[p] = 0u;
+        dropped_us += slot;
+        continue;
+      }
       if (on > slot)
         on = slot;
       const uint32_t off = slot > on ? (slot - on) : 0u;
@@ -211,6 +226,8 @@ void ObegraensadPanel::apply_brightness_() {
       on_us[p] = static_cast<uint16_t>(on);
       settle_us[p] = static_cast<uint16_t>(settle);
     }
+    const uint32_t settle0 = static_cast<uint32_t>(settle_us[0]) + dropped_us;
+    settle_us[0] = static_cast<uint16_t>(settle0 > 65535u ? 65535u : settle0);
     noInterrupts();
     for (int p = 0; p < Canvas::PLANES; p++) {
       this->bcm_on_us_[p] = on_us[p];
@@ -239,12 +256,17 @@ void ObegraensadPanel::update() {
   this->shown_ = this->screen_;
 
   if (this->use_bcm_) {
-    // Stage all bit planes into the back buffer; the Timer1 ISR flips at plane 0.
+    // Stage all bit planes into the back buffer. Clearing swap_pending before
+    // reading bcm_front_ guarantees the Timer1 NMI ISR cannot flip buffers
+    // mid-update (even though NMI is not masked by noInterrupts()).
+    this->bcm_swap_pending_ = false;
+    __sync_synchronize();
     const uint8_t back = this->bcm_front_ ^ 1u;
     for (int p = 0; p < Canvas::PLANES; p++) {
       rows_to_frame(this->bitmap_perm_, this->screen_.plane[p], this->frame_);
       pack_frame_words(this->frame_, this->bcm_buf_[back].words[p]);
     }
+    __sync_synchronize();
     this->bcm_swap_pending_ = true;
     return;
   }
@@ -266,14 +288,17 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
     case BcmState::BLANK_SETTLE: {
       // End of previous plane's ON window: blank LEDs immediately (0 mA rail).
       GPOS = this->oe_mask_;
-      uint8_t next = this->bcm_plane_ + 1u;
-      if (next >= Canvas::PLANES) {
-        next = 0;
-        if (this->bcm_swap_pending_) {
-          this->bcm_front_ ^= 1u;
-          this->bcm_swap_pending_ = false;
+      uint8_t next = this->bcm_plane_;
+      do {
+        next++;
+        if (next >= Canvas::PLANES) {
+          next = 0;
+          if (this->bcm_swap_pending_) {
+            this->bcm_front_ ^= 1u;
+            this->bcm_swap_pending_ = false;
+          }
         }
-      }
+      } while (next != 0 && this->bcm_on_us_[next] == 0);
       this->bcm_plane_ = next;
       if (this->bcm_off_) {
         T1L = BCM_IDLE_US * BCM_TICKS_PER_US;

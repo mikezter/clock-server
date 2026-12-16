@@ -1,6 +1,6 @@
-# 4-Bit BCM Grey Levels on an ESP8266 at 8 MHz HSPI
+# BCM Grey Levels on an ESP8266 at 8 MHz HSPI
 
-*Engineering notes from adding Binary Code Modulation (BCM) and greyscale animations to the IKEA OBEGRÄNSAD 16×16 LED matrix on a Wemos D1 Mini, 2026-12-16.*
+*Engineering notes from adding Binary Code Modulation (BCM), safe multi-bit/FPS presets, and greyscale animations to the IKEA OBEGRÄNSAD 16×16 LED matrix on a Wemos D1 Mini, 2026-12-16.*
 
 ---
 
@@ -23,21 +23,35 @@ LATCH_AND_SHOW -> Pulse CLA (1 µs via ccount), EN = LOW (LEDs ON), wait on_us[p
 ```
 
 ### Why it works cleanly on an 80 MHz ESP8266
-- **Zero busy-waiting in the ISR:** Each state does direct register writes (`GPOS`/`GPOC`, FIFO load, `SPI1CMD`, `T1L`) and returns in ~2–4 µs. At 200 Hz × 4 planes × 3 states = 2,400 IRQs/s, total CPU overhead is **< 1%**.
+- **Zero busy-waiting in the ISR:** Each state does direct register writes (`GPOS`/`GPOC`, FIFO load, `SPI1CMD`, `T1L`) and returns in ~2–4 µs. At ~200 Hz × 7 planes × 3 states = ~4,200 IRQs/s, total CPU overhead stays under ~2%.
 - **Guaranteed 0 mA quiet-rail shift on every plane:** `EN` is always HIGH for ≥ 30 µs before every 8 MHz HSPI burst and stays HIGH until after `CLA` latches. No PWM edge collisions, no ground bounce at any brightness `0..100`%. (15 µs left a slight turn-off transient on the first 3–5 shifted bits of plane 3 at ≥ 91% brightness; 21 µs was clean, 30 µs gives comfortable margin.)
-- **Tear-free double buffering:** `ObegraensadPanel::update()` (33 ms main loop) renders all 4 planes into the back buffer (`uint32_t words[4][8]`, 128 B each) and sets `bcm_swap_pending_ = true`. The ISR flips `bcm_front_` atomically at plane 0 (~5 ms).
-- **Zero float math in the ISR:** `apply_brightness_()` precomputes integer `on_us[4]` and `settle_us[4]` in DRAM whenever brightness or a DIP transition changes.
+- **Race-free double buffering at 60 fps:** `ObegraensadPanel::update()` (16 ms main loop on `obegraensad-clock`) clears `bcm_swap_pending_` with a memory barrier before reading `bcm_front_` and packing all `Canvas::PLANES` planes into the back buffer (`uint32_t words[PLANES][8]`, 224 B each at 7-bit), then sets `bcm_swap_pending_ = true`. The ISR flips `bcm_front_` atomically at plane 0 (~5 ms).
+- **Zero float math in the ISR:** `apply_brightness_()` precomputes integer `on_us[PLANES]` and `settle_us[PLANES]` in DRAM whenever brightness or a DIP transition changes.
 
-### Timing (`PLANES = 4`, `LSB_US = 320 µs`, `SETTLE_US = 30 µs`, `SHIFT_US = 38 µs`)
+### Safe Presets & Compile-Time Validation (`display.py`)
 
-| Global Brightness | Plane 0–3 ON (µs) | Frame Period | Refresh |
-|---|---|---|---|
-| **100%** | `2560, 1280, 640, 320` | 5,072 µs | **197.2 Hz** (94.6% peak duty) |
-| **50%** (slider ~70%) | `1280, 640, 320, 160` | 4,800 µs | **208.3 Hz** |
-| **Min (~3.1%, slider 1%)** | `80, 40, 20, 10` | 4,800 µs | **208.3 Hz** (all 4 planes active) |
-| **0% (off)** | `EN` held HIGH | 1 ms idle poll | 0 mA, SPI idle |
+`Canvas::PLANES` is configured at compile time via `-DOBEGRAENSAD_BCM_PLANES=N` (from `bcm_preset` or `bcm_planes` in YAML), so there is zero runtime RAM waste or ISR indirection. `display.py` validates every preset or custom `(bcm_planes, bcm_lsb_us, update_interval)` against four hardware safety invariants: `bcm_lsb_us >= 10 µs`, peak BCM refresh `>= 120 Hz`, `bcm_hz >= 2.5 × animation_fps`, and peak NMI rate `<= 9,000 IRQs/s`.
 
-Global dimming uses a fresh `0..100`% slider with a quadratic perceptual curve floored at `MIN_ON_US / LSB_US` (`10 / 320 = 3.125%`) so all 4 bit planes preserve exact `8:4:2:1` greyscale ratios even at minimum brightness (no old `esp8266_pwm` `min_power: 16/255` calibration needed).
+| Preset | Planes | Levels | `LSB_US` | Peak BCM Refresh | Default FPS | Full-plane dimming |
+|---|---:|---:|---:|---:|---:|---|
+| `4bit_30fps` | 4 | 16 | 320 µs | 197.2 Hz | 30 fps (`33ms`) | 32.0× (down to 3.1%) |
+| `6bit_60fps` | 6 | 64 | 72 µs | 202.3 Hz | 60 fps (`16ms`) | 7.2× (+ plane-drop to 3%) |
+| `7bit_60fps` *(clock default)* | 7 | 128 | 36 µs | 198.1 Hz | 60 fps (`16ms`) | 3.6× (+ plane-drop to 3%) |
+| `8bit_60fps` | 8 | 256 | 20 µs | 177.2 Hz | 60 fps (`16ms`) | 2.0× (+ plane-drop to 3%) |
+
+`obegraensad-clock.yaml` runs `7bit_60fps` (`16ms`), while the clock-only `obegraensad-simple.yaml` stays on `4bit_30fps` (`33ms`).
+
+### Timing & Graceful LSB Plane-Drop (`7bit_60fps`: `PLANES = 7`, `LSB_US = 36 µs`, `SETTLE_US = 30 µs`, `SHIFT_US = 38 µs`)
+
+With `LSB_US = 36 µs`, keeping all 7 planes above the `10 µs` Timer1 floor would cap minimum brightness at `10/36 = 27.8%` duty. Instead, `apply_brightness_()` uses a consistent ~3% global dimming floor across all presets and **gracefully sheds LSB planes** whose scaled ON-time falls below `10 µs` (`on_us[p] = 0`). The ISR skips disabled planes without shifting them, and their slot duration is folded into plane 0's blank settle so refresh stays locked near ~200 Hz:
+
+| Global Brightness (slider) | Active Planes | Plane ON times (µs) | Frame Period | Refresh |
+|---|---|---|---|---|
+| **100%** (100%) | 7 (128 levels) | `2304, 1152, 576, 288, 144, 72, 36` | 5,048 µs | **198.1 Hz** (90.6% peak duty) |
+| **50% duty** (~70%) | 7 (128 levels) | `1152, 576, 288, 144, 72, 36, 18` | 4,654 µs | **214.9 Hz** |
+| **20% duty** (~42%) | 6 (64 levels) | `461, 230, 115, 58, 29, 14, —` | 4,572 µs | **218.7 Hz** |
+| **Min (~3% duty, slider 1%)** | 4 (16 levels) | `69, 35, 17, 10, —, —, —` | 4,572 µs | **218.7 Hz** |
+| **0% (off)** | 0 | `EN` held HIGH | 1 ms idle poll | 0 mA, SPI idle |
 
 ---
 
@@ -81,13 +95,17 @@ Inside the `IRAM_ATTR` handler, re-arming is a single register write (`T1L = tic
 
 ## Greyscale animations built on BCM
 
+- **Matrix Rain (`img: 8`, `components/matrix_rain/`):** Trailing glyphs now decay along a quadratic perceptual curve (capped at `180/255` so full-brightness drop heads and held time digits pop clearly), while keeping per-cell `cut_` thresholds for shimmering glyph gaps and falling back to 1-bit when `PLANES == 1`.
 - **Snake (`img: 10`, `components/snake/`):** Trailing 40% of the snake's body fades with a quadratic perceptual ramp down to `TAIL_MIN_LEVEL = 24` (dim-but-visible tail tip), replacing the old 1-bit `chasing_tail_()` dark-head hack.
+- **Life (`img: 13`, `components/life/`):** Dying cells show one generation of dimmed afterglow (`AFTERGLOW_LEVEL = 64`).
 - **Cube (`img: 15`, `components/cube/`):** Upgraded from integer-snapped binary Bresenham lines to sub-pixel **Xiaolin Wu anti-aliased** edges with per-pixel **Z-depth shading** (bright near edges `145..255`, dimmed translucent back edges `32..88`) and subtle front-vertex highlights.
 - **Lava (`img: 17`, `components/lava/`, Worker button `🫧 Lava`):** 4 soft metaballs on incommensurate Lissajous orbits with breathing radii + a subtle diagonal shoreline wave, mapped through a soft-threshold smoothstep curve for bright cores, feathered edges, and dimmed merging bridges.
+
+All animations are timed by `millis()` or their own `PollingComponent::update_interval`, so switching `bcm_preset` and `display_update_interval` works transparently across both firmware and `sim/`.
 
 ---
 
 ## Possible next steps
 
-- **5-bit BCM (`PLANES = 5`, 32 levels @ ~155 Hz):** `Canvas::PLANES` is a single constant (`LSB_US = 200 µs` → 31 × 200 + 5 × 53 = 6,465 µs ≈ 155 Hz) if finer low-end dimming is ever wanted; with FRC1 NMI, even a 10 µs minimum LSB pulse has zero WiFi jitter.
+- **Temporal dithering (FRC):** At 60 fps + 7-bit BCM, frame-rate control across consecutive frames could add another ~1–2 bits of perceived shadow smoothness if ever desired.
 - **Merge `bcm` into `master`** once happy with the brightness curve and animations.

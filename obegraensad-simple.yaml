@@ -11,6 +11,9 @@
 substitutions:
   name: obegraensad-simple
   friendly_name: IKEA OBEGRÄNSAD Simple
+  # Clock-only device stays on the lighter 4-bit / 30 fps preset.
+  bcm_preset: 4bit_30fps
+  display_update_interval: 33ms
 
 packages:
   base: !include common.yaml
@@ -42,6 +45,7 @@ display:
     spi: true
     spi_frequency: 8MHz
     bcm: true
+    bcm_preset: ${bcm_preset}
     oe_pin: ${brightness_pin}
     update_interval: ${display_update_interval}
     lambda: |-

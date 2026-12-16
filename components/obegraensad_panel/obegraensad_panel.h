@@ -40,6 +40,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void set_pwm_sync_pin(int8_t gpio) { this->pwm_sync_pin_ = gpio; }
   void set_bcm(bool enabled) { this->use_bcm_ = enabled; }
   void set_oe_pin(int8_t gpio) { this->oe_pin_ = gpio; }
+  void set_bcm_lsb_us(uint32_t lsb_us) { this->bcm_lsb_us_ = lsb_us; }
 
   // Keep the rotation for the permutation; the base class stays at 0 degrees,
   // so draw_pixel_at() hands logical coordinates to the canvas.
@@ -111,6 +112,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   int8_t pwm_sync_pin_{-1};
   bool use_bcm_{false};
   int8_t oe_pin_{-1};
+  uint32_t bcm_lsb_us_{36u};
   uint32_t latch_mask_{0};
   uint32_t oe_mask_{0};
   uint32_t timing_start_ms_{0};

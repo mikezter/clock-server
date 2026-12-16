@@ -1,7 +1,7 @@
-rain 2bb0505112a3dfab
-tetris 887873d32fe3b960
-snake fa3ec6af1f947870
-life 5044ac91f66150ea
-maze 8a7e82255a963a30
-cube fa4e6682ec94e484
-lava 6fc5774df64dd81f
+rain 4b55a09ff3c516f8
+tetris 9a6fabccc9583643
+snake 8fae39a42d116585
+life deb2e9afa3a7a051
+maze 1e3f4666b33459fc
+cube e0c6aa4de8775477
+lava c120e5efcd9e170c

@@ -5,7 +5,8 @@
 // stub headers in sim/stubs: millis() is a virtual clock, random_uint32() is
 // seeded (--seed), so every run is reproducible. Like the device, every
 // polling component gets update() on its own interval (the games pause
-// themselves while they are not drawn); once per frame (33 ms) the shown
+// themselves while they are not drawn); once per frame (16 ms / 60 fps by
+// default) the shown
 // scene is drawn into a cleared canvas, and a scene change runs the panel's
 // transition code (components/obegraensad_panel/transition.cpp), as
 // ObegraensadPanel::update() does.
@@ -158,7 +159,7 @@ int32_t parse_time(const char *arg) {
 int main(int argc, char **argv) {
   std::vector<Scene> scenes;
   uint32_t seed = 1;
-  uint32_t frame_ms = 33;
+  uint32_t frame_ms = 16;
   bool transitions = true;
   int forced_kind = -1;
   int forced_dir = -1;  // -1: as at random

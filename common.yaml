@@ -19,9 +19,12 @@ substitutions:
   button_pin: GPIO4
   brightness_pin: GPIO5
   display_rotation: "90"
-  # The animations (components/matrix_rain, tetris, snake, life, maze, cube) are timed
-  # by the clock, not by frames; this only sets how often the panel redraws.
-  display_update_interval: 33ms
+  # BCM preset (4bit_30fps, 6bit_60fps, 7bit_60fps, 8bit_60fps) and redraw rate.
+  # All animations (matrix_rain, tetris, snake, life, maze, cube, lava) are
+  # timed by millis() or their own update_interval, so changing the display
+  # cadence works transparently without altering animation speeds.
+  bcm_preset: 7bit_60fps
+  display_update_interval: 16ms
 
 esphome:
   min_version: 2025.11.0
@@ -72,8 +75,9 @@ web_server:
 
 # Global brightness (0 = off, 1..100 = dimmest..full).
 # In BCM mode the panel's Timer1 ISR drives EN (oe_pin) directly with a
-# quadratic perceptual curve (~3.1%..100% duty) while preserving exact 4-bit
-# grey-level ratios. The on/off switch is derived from the slider (on = > 0).
+# quadratic perceptual curve (~3%..100% duty), shedding LSB planes below the
+# 10 us floor so active MSB planes preserve exact binary ratios at ~200 Hz.
+# The on/off switch is derived from the slider (on = > 0).
 globals:
   - id: last_on_level
     type: int

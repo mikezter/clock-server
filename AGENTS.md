@@ -10,7 +10,7 @@ Load only what the task needs: this file, then the one note for the folder you t
 - `obegraensad-clock.yaml`: main device (node `obegraensad-clock`): clock plus whatever the Worker asks for. `obegraensad-simple.yaml`: second device, clock and dimming only
 - `components/obegraensad_panel/`: display driver, canvas, LED mapping, scene transitions, brightness. **Read `NOTES.md` there before changing it** (bit-exact invariants, pins)
 - `components/worker_sync/`: non-blocking Worker polling over ESPAsyncTCP. **Read `NOTES.md` there before changing it** (WDT history, request budget)
-- `components/{tetris,snake,matrix_rain,life,maze,cube}/`: one animation each; static bitmaps live in the Worker, there is no `images.h` any more (images 9, 10, 8, 13, 14, 15). The header comment of each `.h` explains the rules; the display lambda in `obegraensad-clock.yaml` calls `id(<component id>).render(canvas)`. `life` uses `id: game_of_life` (the id `life` clashes with an ESPHome integration)
+- `components/{tetris,snake,matrix_rain,life,maze,cube,lava}/`: one animation each; static bitmaps live in the Worker, there is no `images.h` any more (images 9, 10, 8, 13, 14, 15, 17). The header comment of each `.h` explains the rules; the display lambda in `obegraensad-clock.yaml` calls `id(<component id>).render(canvas)`. `life` uses `id: game_of_life` (the id `life` clashes with an ESPHome integration)
 - `sim/`: host simulator (C++ `animsim` from the real components, Go tools `sources`/`view`; `make -C sim`) and golden test (`sim/README.md`). Try animation changes here before flashing
 - `worker/`: Cloudflare Worker `clock-server` (control page, pixel editor, `/state`, `/img/<id>`, Durable Object state). Read `worker/AGENTS.md`
 - `climate/`: Go service `panel-climate` (desktop user unit, symlinked from `climate/panel-climate.service`): SwitchBot temp/humidity and Open-Meteo weather as drawing 12 every 15 min. README "Climate display"; meter MAC in `main.go`, weather in `weather.go`, pictograms + font in `weather-icons.json` (shared with the Worker page `/weather`)
@@ -36,7 +36,8 @@ Device: DHCP on the FritzBox (192.168.178.27 in Dec 2026), found via mDNS `obegr
 
 ## Rules for the firmware
 
-- Nothing may block the main loop: frames go out every 33 ms and the animations are timed by them. No `http_request`, no TLS on the device (details: `components/worker_sync/NOTES.md`).
+- Nothing may block the main loop: frames stage every 16 ms (60 fps on `obegraensad-clock`, 33 ms / 30 fps on `obegraensad-simple`) while the Timer1 NMI ISR refreshes BCM planes at ~200 Hz. Animations are timed by `millis()` or their own `update_interval` (never by counting display frames), so changing `bcm_preset` / `display_update_interval` works transparently. No `http_request`, no TLS on the device (details: `components/worker_sync/NOTES.md`).
+- BCM presets (`4bit_30fps`, `6bit_60fps`, `7bit_60fps`, `8bit_60fps`) and custom `bcm_planes`/`bcm_lsb_us` overrides are validated at config time in `components/obegraensad_panel/display.py` (flicker floor ≥ 120 Hz, BCM/FPS ratio ≥ 2.5×, NMI cap ≤ 9,000/s). Details: `BCM_JOURNEY.md`.
 - Animations draw only from `render()`; games pause their `update()` after 1 s without `render()` and continue where they stopped.
 - Frames are resent every update on purpose (a glitched frame heals at once). Don't skip unchanged frames without a periodic resend.
 - Keep big constant tables and string literals out of components: on the ESP8266 `.rodata` sits in RAM (see the sine in `components/cube/cube.cpp`).
