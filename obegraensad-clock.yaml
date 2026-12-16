@@ -44,12 +44,14 @@ life:
   update_interval: 150ms
 
 # Maze (image 14): carves itself, gets flooded and solved with BCM grey levels.
-# mode: 5x5 (default, 2 px corridors, 1 px dim walls) or 7x7 (1 px dim corridors, black walls).
-# flood_all: false stops the BFS wave at the exit; true explores the whole maze first.
+# mode: 8x8 (default, 1 px corridors, Top+Right outer walls), 7x7 (1 px corridors,
+# 4-sided frame + wide_7x7: none|centered|random), or 5x5 (2 px corridors, 4-sided frame).
+# flood_all: true (default) explores the whole maze before tracing; false stops at the exit.
 maze:
   id: demo_maze
-  mode: 5x5
-  flood_all: false
+  mode: 8x8
+  wide_7x7: random
+  flood_all: true
 
 # Rotating wireframe cube (image 15), timed by the clock.
 cube:

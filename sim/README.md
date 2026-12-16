@@ -43,7 +43,7 @@ during a brightness-dip transition.
   runs the panel's own transition code (`--transition dissolve|wipe|fall|dip`
   forces a kind, `wipe-left` … `fall-bottom` also its direction, where the new
   picture comes from; `--no-transitions` turns them off). Intervals default to the
-  values in `obegraensad-clock.yaml` (`--interval tetris=50` overrides; `--snake-mode smooth|stepped` switches Snake's mode; `--maze-mode 5x5|7x7` and `--maze-flood-all` configure Maze).
+  values in `obegraensad-clock.yaml` (`--interval tetris=50` overrides; `--snake-mode smooth|stepped` switches Snake's mode; `--maze-mode 5x5|7x7|8x8`, `--maze-7x7-wide none|centered|random`, and `--maze-flood-all`/`--maze-no-flood-all` configure Maze).
   A new animation: add its directory to `ANIMS` in `host/Makefile` and an
   entry in `g_anims` in `host/main.cpp`.
 - `sources/` (Go): bitmaps that are not animations. `img <id>` fetches from

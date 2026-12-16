@@ -59,6 +59,38 @@ int Maze::neighbour_(int c, int d) const {
   return (x < 0 || x >= n || y < 0 || y >= n) ? -1 : y * n + x;
 }
 
+int Maze::cell_x0_(int cx) const {
+  if (this->mode_ == Mode::WIDE_5X5)
+    return 1 + 3 * cx;
+  if (this->mode_ == Mode::DENSE_8X8)
+    return 2 * cx;
+  return 1 + 2 * cx + (this->wide_x_ >= 0 && cx > this->wide_x_ ? 1 : 0);
+}
+
+int Maze::cell_y0_(int cy) const {
+  if (this->mode_ == Mode::WIDE_5X5)
+    return 1 + 3 * cy;
+  if (this->mode_ == Mode::DENSE_8X8)
+    return 1 + 2 * cy;
+  return 1 + 2 * cy + (this->wide_y_ >= 0 && cy > this->wide_y_ ? 1 : 0);
+}
+
+int Maze::cell_w_(int cx) const {
+  if (this->mode_ == Mode::WIDE_5X5)
+    return 2;
+  if (this->mode_ == Mode::DENSE_7X7 && cx == this->wide_x_)
+    return 2;
+  return 1;
+}
+
+int Maze::cell_h_(int cy) const {
+  if (this->mode_ == Mode::WIDE_5X5)
+    return 2;
+  if (this->mode_ == Mode::DENSE_7X7 && cy == this->wide_y_)
+    return 2;
+  return 1;
+}
+
 void Maze::setup() {
   this->anim_ms_ = 0;
   this->has_rendered_ = false;
@@ -66,7 +98,10 @@ void Maze::setup() {
 }
 
 void Maze::dump_config() {
-  ESP_LOGCONFIG(TAG, "Maze: mode=%s flood_all=%s", this->mode_ == Mode::WIDE_5X5 ? "5x5" : "7x7",
+  ESP_LOGCONFIG(TAG, "Maze: mode=%s wide_7x7=%s flood_all=%s",
+                this->mode_ == Mode::WIDE_5X5 ? "5x5" : (this->mode_ == Mode::DENSE_7X7 ? "7x7" : "8x8"),
+                this->wide_7x7_ == Wide7x7::NONE ? "none"
+                                                 : (this->wide_7x7_ == Wide7x7::CENTERED ? "centered" : "random"),
                 this->flood_all_ ? "true" : "false");
   LOG_UPDATE_INTERVAL(this);
 }
@@ -76,6 +111,23 @@ void Maze::new_maze_() {
   memset(this->parent_, NO_PARENT, sizeof(this->parent_));
   memset(this->cell_touch_ms_, 0, sizeof(this->cell_touch_ms_));
   memset(this->flood_ms_, 0, sizeof(this->flood_ms_));
+
+  if (this->mode_ == Mode::DENSE_7X7) {
+    if (this->wide_7x7_ == Wide7x7::CENTERED) {
+      this->wide_x_ = 3;
+      this->wide_y_ = 3;
+    } else if (this->wide_7x7_ == Wide7x7::RANDOM) {
+      this->wide_x_ = (int8_t) (random_uint32() % 7);
+      this->wide_y_ = (int8_t) (random_uint32() % 7);
+    } else {
+      this->wide_x_ = -1;
+      this->wide_y_ = -1;
+    }
+  } else {
+    this->wide_x_ = -1;
+    this->wide_y_ = -1;
+  }
+
   this->carved_ = cell_bit(0);
   this->visited_ = 0;
   this->front_ = 0;
@@ -93,7 +145,7 @@ void Maze::new_maze_() {
   this->phase_ = Phase::CARVE;
   this->phase_ms_ = this->anim_ms_;
   this->step_ms_ = this->anim_ms_;
-  this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 120 : 75;
+  this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 120 : (this->mode_ == Mode::DENSE_7X7 ? 75 : 60);
 }
 
 void Maze::carve_step_(uint32_t now) {
@@ -117,7 +169,7 @@ void Maze::carve_step_(uint32_t now) {
     this->backtracking_ = true;
     this->cell_touch_ms_[c] = now + 1;
     this->step_ms_ = now;
-    this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 65 : 50;
+    this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 65 : (this->mode_ == Mode::DENSE_7X7 ? 50 : 40);
     return;
   }
   const int d = dirs[random_uint32() % n];
@@ -135,7 +187,7 @@ void Maze::carve_step_(uint32_t now) {
   this->cell_touch_ms_[c] = now + 1;
   this->cell_touch_ms_[nb] = now + 1;
   this->step_ms_ = now;
-  this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 120 : 75;
+  this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 120 : (this->mode_ == Mode::DENSE_7X7 ? 75 : 60);
 }
 
 void Maze::flood_step_(uint32_t now) {
@@ -206,7 +258,7 @@ void Maze::advance_(uint32_t now) {
         this->phase_ = Phase::FLOOD;
         this->phase_ms_ = now;
         this->step_ms_ = now;
-        this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 230 : 175;
+        this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 230 : (this->mode_ == Mode::DENSE_7X7 ? 175 : 155);
       }
       break;
     case Phase::FLOOD:
@@ -218,7 +270,7 @@ void Maze::advance_(uint32_t now) {
         this->phase_ = Phase::TRACE;
         this->phase_ms_ = now;
         this->step_ms_ = now;
-        this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 115 : 68;
+        this->step_dur_ = this->mode_ == Mode::WIDE_5X5 ? 115 : (this->mode_ == Mode::DENSE_7X7 ? 68 : 58);
         this->trace_idx_ = 1;
       }
       break;
@@ -239,66 +291,56 @@ void Maze::advance_(uint32_t now) {
   }
 }
 
-static inline void put_px(obegraensad_panel::Canvas &canvas, int x, int y, uint8_t level, bool use_max) {
-  if (use_max) {
-    canvas.set_max(x, y, level);
-  } else {
-    canvas.set(x, y, level);
+void Maze::draw_rect_(obegraensad_panel::Canvas &canvas, int x0, int y0, int w, int h, uint8_t level,
+                      bool use_max) const {
+  for (int dy = 0; dy < h; dy++) {
+    for (int dx = 0; dx < w; dx++) {
+      if (use_max) {
+        canvas.set_max(x0 + dx, y0 + dy, level);
+      } else {
+        canvas.set(x0 + dx, y0 + dy, level);
+      }
+    }
   }
 }
 
 void Maze::draw_cell_(obegraensad_panel::Canvas &canvas, int c, uint8_t level, bool use_max) const {
   const int n = this->grid_n_();
-  const int cx = c % n;
-  const int cy = c / n;
-  if (this->mode_ == Mode::WIDE_5X5) {
-    const int x0 = 1 + 3 * cx;
-    const int y0 = 1 + 3 * cy;
-    put_px(canvas, x0, y0, level, use_max);
-    put_px(canvas, x0 + 1, y0, level, use_max);
-    put_px(canvas, x0, y0 + 1, level, use_max);
-    put_px(canvas, x0 + 1, y0 + 1, level, use_max);
-  } else {
-    put_px(canvas, 1 + 2 * cx, 1 + 2 * cy, level, use_max);
-  }
+  const int cx = c % n, cy = c / n;
+  this->draw_rect_(canvas, this->cell_x0_(cx), this->cell_y0_(cy), this->cell_w_(cx), this->cell_h_(cy), level,
+                   use_max);
 }
 
 void Maze::draw_passage_(obegraensad_panel::Canvas &canvas, int a, int b, uint8_t level, bool use_max) const {
   const int n = this->grid_n_();
   const int ax = a % n, ay = a / n;
   const int bx = b % n, by = b / n;
-  if (this->mode_ == Mode::WIDE_5X5) {
-    if (ax != bx) {
-      const int px = 1 + 3 * (ax < bx ? ax : bx) + 2;
-      const int y0 = 1 + 3 * ay;
-      put_px(canvas, px, y0, level, use_max);
-      put_px(canvas, px, y0 + 1, level, use_max);
-    } else {
-      const int x0 = 1 + 3 * ax;
-      const int py = 1 + 3 * (ay < by ? ay : by) + 2;
-      put_px(canvas, x0, py, level, use_max);
-      put_px(canvas, x0 + 1, py, level, use_max);
-    }
+  if (ax != bx) {
+    const int lx = ax < bx ? ax : bx;
+    this->draw_rect_(canvas, this->cell_x0_(lx) + this->cell_w_(lx), this->cell_y0_(ay), 1, this->cell_h_(ay), level,
+                     use_max);
   } else {
-    put_px(canvas, 1 + ax + bx, 1 + ay + by, level, use_max);
+    const int ty = ay < by ? ay : by;
+    this->draw_rect_(canvas, this->cell_x0_(ax), this->cell_y0_(ty) + this->cell_h_(ty), this->cell_w_(ax), 1, level,
+                     use_max);
   }
 }
 
 void Maze::draw_entrance_(obegraensad_panel::Canvas &canvas, uint8_t level, bool use_max) const {
-  if (this->mode_ == Mode::WIDE_5X5) {
-    put_px(canvas, 1, 0, level, use_max);
-    put_px(canvas, 2, 0, level, use_max);
-  } else {
-    put_px(canvas, 1, 0, level, use_max);
-  }
+  // Entrance sits in the top wall directly above cell (0, 0).
+  this->draw_rect_(canvas, this->cell_x0_(0), 0, this->cell_w_(0), 1, level, use_max);
 }
 
 void Maze::draw_exit_(obegraensad_panel::Canvas &canvas, uint8_t level, bool use_max) const {
-  if (this->mode_ == Mode::WIDE_5X5) {
-    put_px(canvas, 13, 15, level, use_max);
-    put_px(canvas, 14, 15, level, use_max);
+  const int n = this->grid_n_();
+  if (this->mode_ == Mode::DENSE_8X8) {
+    // 8x8 has Top + Right outer walls: exit sits at bottom-right (15, 15).
+    this->draw_rect_(canvas, 15, 15, 1, 1, level, use_max);
   } else {
-    put_px(canvas, 13, 14, level, use_max);
+    // 5x5 and 7x7 have full 4-sided outer walls: exit sits in the bottom wall below goal.
+    const int last = n - 1;
+    const int ey = this->cell_y0_(last) + this->cell_h_(last);
+    this->draw_rect_(canvas, this->cell_x0_(last), ey, this->cell_w_(last), 1, level, use_max);
   }
 }
 
@@ -318,50 +360,31 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
 
   const int cells = this->num_cells_();
   const int goal = cells - 1;
-  const bool wide = this->mode_ == Mode::WIDE_5X5;
 
   // FADE dark beat at the end of a cycle.
   if (this->phase_ == Phase::FADE && now - this->phase_ms_ >= 700)
     return;
 
-  // 1. Base maze architecture (constant across all phases).
-  if (wide) {
-    // 1 px dim wall grid with open passages carved out to black.
-    for (int y = 0; y < 16; y++)
-      for (int x = 0; x < 16; x++)
-        if (x % 3 == 0 || y % 3 == 0)
-          canvas.set(x, y, BASE_LEVEL);
-    for (int c = 0; c < cells; c++) {
-      if (this->edges_[c] & (1u << 1))
-        this->draw_passage_(canvas, c, this->neighbour_(c, 1), 0, false);
-      if (this->edges_[c] & (1u << 2))
-        this->draw_passage_(canvas, c, this->neighbour_(c, 2), 0, false);
-    }
-    this->draw_entrance_(canvas, 0, false);
-    if (this->carved_ & cell_bit(goal))
-      this->draw_exit_(canvas, 0, false);
-  } else {
-    // 7x7: black walls, dim carved corridors.
-    for (int c = 0; c < cells; c++) {
-      if (!(this->carved_ & cell_bit(c)))
-        continue;
-      this->draw_cell_(canvas, c, BASE_LEVEL);
-      if (this->edges_[c] & (1u << 1))
-        this->draw_passage_(canvas, c, this->neighbour_(c, 1), BASE_LEVEL);
-      if (this->edges_[c] & (1u << 2))
-        this->draw_passage_(canvas, c, this->neighbour_(c, 2), BASE_LEVEL);
-    }
-    this->draw_entrance_(canvas, BASE_LEVEL);
-    if (this->carved_ & cell_bit(goal))
-      this->draw_exit_(canvas, BASE_LEVEL);
+  // 1. Base maze architecture (unified lit-wall style across all modes).
+  const int max_w = (this->mode_ == Mode::DENSE_7X7 && this->wide_x_ < 0) ? 15 : 16;
+  const int max_h = (this->mode_ == Mode::DENSE_7X7 && this->wide_y_ < 0) ? 15 : 16;
+  this->draw_rect_(canvas, 0, 0, max_w, max_h, BASE_LEVEL, false);
+  for (int c = 0; c < cells; c++) {
+    this->draw_cell_(canvas, c, 0, false);
+    if (this->edges_[c] & (1u << 1))
+      this->draw_passage_(canvas, c, this->neighbour_(c, 1), 0, false);
+    if (this->edges_[c] & (1u << 2))
+      this->draw_passage_(canvas, c, this->neighbour_(c, 2), 0, false);
   }
+  this->draw_entrance_(canvas, 0, false);
+  if (this->carved_ & cell_bit(goal))
+    this->draw_exit_(canvas, 0, false);
 
   // 2. Phase-specific foreground overlay.
   switch (this->phase_) {
     case Phase::CARVE: {
       // Comet tail behind the digging head.
-      const uint32_t tail_dur = wide ? 450 : 380;
-      const uint8_t floor_lvl = wide ? 0 : BASE_LEVEL;
+      const uint32_t tail_dur = this->mode_ == Mode::WIDE_5X5 ? 450 : 360;
       for (int c = 0; c < cells; c++) {
         if (this->cell_touch_ms_[c] == 0)
           continue;
@@ -369,13 +392,13 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         if (age >= tail_dur)
           continue;
         const uint32_t rem = 256u - (age * 256u) / tail_dur;
-        const uint8_t lvl = lerp_u8(floor_lvl, 160, (rem * rem) >> 8);
+        const uint8_t lvl = lerp_u8(0, 160, (rem * rem) >> 8);
         this->draw_cell_(canvas, c, lvl);
       }
 
-      // In 5x5, briefly flash a newly broken wall as it dissolves.
-      if (wide && this->opened_a_ >= 0 && now - this->opened_ms_ < 200) {
-        const uint32_t rem = 256u - ((now - this->opened_ms_) * 256u) / 200u;
+      // Briefly flash a newly broken wall as it dissolves.
+      if (this->opened_a_ >= 0 && now - this->opened_ms_ < 190) {
+        const uint32_t rem = 256u - ((now - this->opened_ms_) * 256u) / 190u;
         const uint8_t lvl = perc_to_bcm_((rem * 210u) >> 8);
         this->draw_passage_(canvas, this->opened_a_, this->opened_b_, lvl);
       }
@@ -400,7 +423,6 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
     case Phase::HOLD_MAZE: {
       // Let any remaining digger tail finish fading out.
       const uint32_t tail_dur = 450;
-      const uint8_t floor_lvl = wide ? 0 : BASE_LEVEL;
       for (int c = 0; c < cells; c++) {
         if (this->cell_touch_ms_[c] == 0)
           continue;
@@ -408,7 +430,7 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         if (age >= tail_dur)
           continue;
         const uint32_t rem = 256u - (age * 256u) / tail_dur;
-        this->draw_cell_(canvas, c, lerp_u8(floor_lvl, 160, (rem * rem) >> 8));
+        this->draw_cell_(canvas, c, lerp_u8(0, 160, (rem * rem) >> 8));
       }
       // Softly breathe Start and Goal to frame the puzzle.
       const uint8_t w = pulse_wave_(now - this->phase_ms_, 720);
@@ -422,9 +444,6 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
 
     case Phase::FLOOD:
     case Phase::FOUND: {
-      const uint8_t visited_lvl = wide ? VISITED_5X5 : VISITED_7X7;
-      const uint8_t base_lvl = wide ? 0 : BASE_LEVEL;
-      // In FOUND, smoothly recede flooded corridors back to the base maze.
       uint32_t recede256 = 0;
       if (this->phase_ == Phase::FOUND) {
         const uint32_t u = ((now - this->phase_ms_) * 256u) / 520u;
@@ -436,43 +455,42 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
           continue;
         const uint32_t age = now - (this->flood_ms_[c] - 1);
 
-        // Passage from parent blooms first, then decays to visited_lvl.
+        // Passage from parent blooms first, then decays to VISITED_LEVEL.
         if (this->parent_[c] != NO_PARENT) {
           uint8_t plvl;
           if (age < 85) {
-            plvl = lerp_u8(base_lvl, 235, smooth256((age * 256u) / 85u));
+            plvl = lerp_u8(0, 235, smooth256((age * 256u) / 85u));
           } else if (age < 520) {
             const uint32_t d = ((age - 85) * 256u) / 435u;
-            plvl = lerp_u8(235, visited_lvl, smooth256(d));
+            plvl = lerp_u8(235, VISITED_LEVEL, smooth256(d));
           } else {
-            plvl = visited_lvl;
+            plvl = VISITED_LEVEL;
           }
           if (recede256 > 0)
-            plvl = lerp_u8(plvl, base_lvl, recede256);
+            plvl = lerp_u8(plvl, 0, recede256);
           this->draw_passage_(canvas, this->parent_[c], c, plvl);
         }
 
         // Cell itself blooms slightly after its incoming passage.
         uint8_t clvl;
         if (age < 40 && c != 0) {
-          clvl = base_lvl;
+          clvl = 0;
         } else if (age < 155) {
           const uint32_t u = c == 0 ? (age * 256u) / 115u : ((age - 40) * 256u) / 115u;
-          clvl = lerp_u8(base_lvl, 255, smooth256(u));
+          clvl = lerp_u8(0, 255, smooth256(u));
         } else if (age < 620) {
           const uint32_t d = ((age - 155) * 256u) / 465u;
-          clvl = lerp_u8(255, visited_lvl, smooth256(d));
+          clvl = lerp_u8(255, VISITED_LEVEL, smooth256(d));
         } else {
-          clvl = visited_lvl;
+          clvl = VISITED_LEVEL;
         }
         if (recede256 > 0)
-          clvl = lerp_u8(clvl, base_lvl, recede256);
+          clvl = lerp_u8(clvl, 0, recede256);
         this->draw_cell_(canvas, c, clvl);
       }
 
       // Entrance glow during flood.
-      uint8_t ent = lerp_u8(visited_lvl, base_lvl, recede256);
-      this->draw_entrance_(canvas, ent);
+      this->draw_entrance_(canvas, lerp_u8(VISITED_LEVEL, 0, recede256));
 
       // Goal marker: calm breathing until reached, steady highlight while flood_all finishes, bright bloom in FOUND.
       if (this->phase_ == Phase::FLOOD) {
@@ -485,8 +503,7 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
           this->draw_exit_(canvas, 115);
         }
       } else {
-        const uint8_t bloom = lerp_u8(255, 170, recede256);
-        this->draw_cell_(canvas, goal, bloom);
+        this->draw_cell_(canvas, goal, lerp_u8(255, 170, recede256));
         this->draw_exit_(canvas, lerp_u8(220, 110, recede256));
       }
       break;
@@ -510,13 +527,13 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
       if (this->trace_idx_ < this->path_len_) {
         const int prev = this->path_[this->trace_idx_ - 1];
         const int curr = this->path_[this->trace_idx_];
-        const uint8_t pass_lvl = lerp_u8(wide ? 0 : BASE_LEVEL, 255, s < 160 ? (s * 256u) / 160u : 256u);
-        const uint8_t head_lvl = lerp_u8(wide ? 0 : BASE_LEVEL, 255, s > 64 ? ((s - 64u) * 256u) / 192u : 0u);
+        const uint8_t pass_lvl = lerp_u8(0, 255, s < 160 ? (s * 256u) / 160u : 256u);
+        const uint8_t head_lvl = lerp_u8(0, 255, s > 64 ? ((s - 64u) * 256u) / 192u : 0u);
         this->draw_cell_(canvas, prev, lerp_u8(245, PATH_LEVEL, s));
         this->draw_passage_(canvas, prev, curr, pass_lvl);
         this->draw_cell_(canvas, curr, head_lvl);
         if (this->trace_idx_ == this->path_len_ - 1)
-          this->draw_exit_(canvas, lerp_u8(wide ? 0 : BASE_LEVEL, PATH_LEVEL, s));
+          this->draw_exit_(canvas, lerp_u8(0, PATH_LEVEL, s));
       }
       break;
     }
@@ -526,7 +543,6 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
       // Solution ribbon with a gentle traveling shimmer from Start -> Goal.
       const uint32_t elapsed = now - this->phase_ms_;
       const int len = this->path_len_;
-      // Shimmer position in fixed-point (x16 cells), loops every 1150 ms.
       const int total_span = (len + 6) * 16;
       const int pulse_pos = (int) (((elapsed % 1150u) * (uint32_t) total_span) / 1150u) - 3 * 16;
 

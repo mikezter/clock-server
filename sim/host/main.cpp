@@ -13,7 +13,8 @@
 //
 //   animsim [--seed N] [--time HH:MM[:SS] | --no-time] [--frame-ms N]
 //           [--interval NAME=MS] [--snake-mode smooth|stepped]
-//           [--maze-mode 5x5|7x7] [--maze-flood-all]
+//           [--maze-mode 5x5|7x7|8x8] [--maze-7x7-wide none|centered|random]
+//           [--maze-flood-all | --maze-no-flood-all]
 //           [--transition KIND | --no-transitions]
 //           --scene SPEC [--scene SPEC ...]
 //
@@ -231,11 +232,26 @@ int main(int argc, char **argv) {
         g_maze.set_mode(esphome::maze::Maze::Mode::WIDE_5X5);
       } else if (v == "7x7") {
         g_maze.set_mode(esphome::maze::Maze::Mode::DENSE_7X7);
+      } else if (v == "8x8") {
+        g_maze.set_mode(esphome::maze::Maze::Mode::DENSE_8X8);
       } else {
-        die("--maze-mode needs 5x5 or 7x7, got %s", v.c_str());
+        die("--maze-mode needs 5x5, 7x7 or 8x8, got %s", v.c_str());
+      }
+    } else if (a == "--maze-7x7-wide") {
+      std::string v = value();
+      if (v == "none") {
+        g_maze.set_wide_7x7(esphome::maze::Maze::Wide7x7::NONE);
+      } else if (v == "centered") {
+        g_maze.set_wide_7x7(esphome::maze::Maze::Wide7x7::CENTERED);
+      } else if (v == "random") {
+        g_maze.set_wide_7x7(esphome::maze::Maze::Wide7x7::RANDOM);
+      } else {
+        die("--maze-7x7-wide needs none, centered or random, got %s", v.c_str());
       }
     } else if (a == "--maze-flood-all") {
       g_maze.set_flood_all(true);
+    } else if (a == "--maze-no-flood-all") {
+      g_maze.set_flood_all(false);
     } else {
       die("unknown argument %s", a.c_str());
     }
