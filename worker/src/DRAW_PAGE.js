@@ -218,7 +218,9 @@ export const DRAW_PAGE = `<!doctype html>
   }
 
   // ---- Palette: 16 of the 256 levels, evenly spaced to the eye, white on top ----
-  const PALETTE = Array.from({length:16}, (_, i) => 255 - 17 * i);
+  // The darkest, 34, still lights up with the panel dimmed all the way (10 bits, the 4 lowest
+  // planes dropped). Off is not offered: painting over the same grey erases.
+  const PALETTE = Array.from({length:16}, (_, i) => Math.round(255 - (255 - 34) * i / 15));
   const palette = document.getElementById("palette");
   let level = 255; // the chosen grey
   function choose(v) {
@@ -231,7 +233,7 @@ export const DRAW_PAGE = `<!doctype html>
   for (const v of PALETTE) {
     const b = document.createElement("button");
     const d = document.createElement("div");
-    const label = v === 255 ? "White" : v ? "Grey " + Math.round(v / 2.55) + " %" : "Off";
+    const label = v === 255 ? "White" : "Grey " + Math.round(v / 2.55) + " %";
     b.type = "button"; b.title = label;
     b.setAttribute("role", "radio"); b.setAttribute("aria-label", label);
     d.className = "px";

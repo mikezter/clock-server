@@ -47,6 +47,21 @@ describe("clock-server", () => {
 		expect(await text("/state")).toMatch(/^12 \d+ 14$/);
 	});
 
+	it("/status is a body for /set that brings the image back", async () => {
+		const status = async () => JSON.parse(await text("/status"));
+		await post("/set", { img: 19, ttl: 0, transition: 11 });
+		const game = await status();
+		expect(game).toEqual({ img: 19, ttl: 0, transition: 11 });
+		await post("/custom", { rows: new Array(16).fill(1) });
+		await post("/set", game);
+		expect(await text("/state")).toBe("19 0 11");
+		await post("/set", { img: 3, ttl: 60 });
+		expect((await status()).ttl).toBeGreaterThan(55);
+		expect((await status()).ttl).toBeLessThanOrEqual(60);
+		await post("/reset");
+		expect(await status()).toEqual({ img: 0, ttl: 0, transition: 0 });
+	});
+
 	it("an expired image reverts to the clock", async () => {
 		const now = Date.now();
 		await post("/set", { img: 5, ttl: 60 });

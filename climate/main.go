@@ -359,17 +359,30 @@ func parseDrawing(s string) map[string]any {
 	return d
 }
 
+// status is what the panel shows: the answer of GET /status and a body for
+// POST /set. TTL is the seconds left, 0 = until dismissed.
+type status struct {
+	Img        int `json:"img"`
+	TTL        int `json:"ttl"`
+	Transition int `json:"transition"`
+}
+
 // show cycles through the frames from src on the panel for showFor, then
-// restores what was there. False if nothing could be shown.
+// restores what was there, with the time it had left. False if nothing could
+// be shown.
 func show(src func() []namedFrame) bool {
-	prev, err := call("GET", "/state", nil)
+	var prev status
+	s, err := call("GET", "/status", nil)
+	if err == nil {
+		err = json.Unmarshal([]byte(s), &prev)
+	}
 	if err != nil {
 		log.Print("worker: ", err)
 		return false
 	}
 	// The drawing slot is shared: keep the user's drawing if it is on screen.
 	var drawing map[string]any
-	if strings.HasPrefix(prev, "12") {
+	if prev.Img == 12 {
 		if s, err := call("GET", "/custom", nil); err == nil {
 			drawing = parseDrawing(s)
 		}
@@ -395,7 +408,7 @@ func show(src func() []namedFrame) bool {
 		}
 		mine, _ = call("GET", "/state", nil) // "12 <rev>"
 		if k == 0 {
-			log.Printf("shown (was %q)", prev)
+			log.Printf("shown (was %+v)", prev)
 		}
 		time.Sleep(min(*flip, *showFor-time.Duration(k)**flip))
 	}
@@ -406,15 +419,16 @@ func show(src func() []namedFrame) bool {
 		return true
 	}
 	switch {
-	case prev == "0":
-		_, err = call("POST", "/reset", nil)
 	case drawing != nil:
+		drawing["transition"] = prev.Transition
 		_, err = call("POST", "/custom", drawing)
-	case strings.HasPrefix(prev, "12"): // drawing could not be saved
+		if err == nil && prev.TTL > 0 { // /custom shows it until dismissed
+			_, err = call("POST", "/set", prev)
+		}
+	case prev.Img == 0 || prev.Img == 12: // clock, or the drawing could not be saved
 		_, err = call("POST", "/reset", nil)
 	default:
-		img, _ := strconv.Atoi(prev)
-		_, err = call("POST", "/set", map[string]any{"img": img, "ttl": 60})
+		_, err = call("POST", "/set", prev)
 	}
 	if err != nil {
 		log.Print("worker: restore failed: ", err)

@@ -28,6 +28,8 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
     `climate/weather.go` (no stale dot). Button "Weather now" on `/`
   - `GET /state`   → device polls this every 2 s (43,200 requests/day, each also a DO request; Workers Free allows 100,000/day for each); returns plain text:
     `"<img>"`, `"12 <rev>"`/`"16 <rev>"`, or with a chosen transition `"<img> <rev> <transition>"` (rev 0 except for 12 and 16)
+  - `GET /status` → what is shown as JSON `{img, ttl, transition}` (`ttl` = seconds left, 0 = until dismissed), a body
+    for `POST /set`: `panel-climate` puts the image back with it
   - Transition code (`transitionOf()` in `src/index.js`, `Transition::start_coded()` in the firmware):
     `kind * 4 + direction`, 0 = random; kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions, where the new
     picture comes from (wipe and fall only): 0 left, 1 top, 2 right, 3 bottom. Expiry/reset → `"0"` (random).
@@ -65,8 +67,8 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 - 16×16 grid, square cells, white-on-black theme.
 - Geometry matches the REAL panel measurements: pixel 0.5", h-gap 0.28125",
   v-gap 0.6875" → at cell=24px, column-gap=14px, row-gap=33px (~27:40 ratio).
-- Every pixel has a level 0..255. The palette on the left offers 16 of them in even steps (`PALETTE`); loaded or pasted
-  drawings may have any.
+- Every pixel has a level 0..255. The palette on the left offers 16 of them in even steps (`PALETTE`), the
+  darkest still lit on a fully dimmed panel, no "off"; loaded or pasted drawings may have any.
 - Click/drag to paint with the chosen level; starting on a pixel that already has it erases.
 - "Save" asks for name and icon and stores the drawing in the gallery; `/draw?id=<id>` edits an entry ("Save"
   overwrites, "Save as new" copies, "Clear" detaches from the entry). Unsaved work survives a reload as `draft` in

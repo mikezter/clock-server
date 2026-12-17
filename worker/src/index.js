@@ -6,6 +6,7 @@
 //   GET  /gallery -> saved drawings; GET/POST /gallery/items, GET/DELETE /gallery/items/<id>
 //   GET  /state   -> device polls this; returns "<img>", "12 <rev>" or, with a
 //                    chosen transition, "<img> <rev> <transition>", honoring expiry
+//   GET  /status  -> the same as a body for POST /set, with the seconds left
 //
 // State lives in one SQLite-backed Durable Object (class Panel, binding PANEL):
 // reads are strongly consistent, unlike KV (up to ~60 s stale across edges).
@@ -54,7 +55,7 @@ export class Panel extends DurableObject {
     const s = this.ctx.storage.kv.get("state");
     if (!s) return { img: DEFAULT_IMG, transition: 0 };
     if (s.expiresAt && Date.now() >= s.expiresAt) return { img: DEFAULT_IMG, transition: 0 };
-    return { img: s.img, transition: s.transition ?? 0 };
+    return { img: s.img, transition: s.transition ?? 0, expiresAt: s.expiresAt };
   }
 
   // ttl <= 0 means "stay forever until changed".
@@ -195,6 +196,14 @@ export default {
       return new Response(body, {
         headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", ...cors },
       });
+    }
+
+    // --- What is shown, as a body for POST /set: lets panel-climate put it back ---
+    // ttl: seconds left, 0 = until dismissed.
+    if (url.pathname === "/status" && request.method === "GET") {
+      const { img, transition, expiresAt } = await panel.getState();
+      const ttl = expiresAt ? Math.max(1, Math.ceil((expiresAt - Date.now()) / 1000)) : 0;
+      return Response.json({ img, ttl, transition }, { headers: { "Cache-Control": "no-store", ...cors } });
     }
 
     // --- Webpage / app sets the image here ---
