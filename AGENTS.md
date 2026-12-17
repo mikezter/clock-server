@@ -45,7 +45,6 @@ Device: DHCP on the FritzBox (192.168.178.27 in Dec 2026), found via mDNS `obegr
 - Frames are resent every update on purpose (a glitched frame heals at once). Don't skip unchanged frames without a periodic resend.
 - Keep big constant tables and string literals out of components: on the ESP8266 `.rodata` sits in RAM (see the sine in `components/cube/cube.cpp`).
 - No `lib_deps`; ESPAsyncTCP comes in via `web_server`.
-- Image 11 (all white) is disabled: WiFi dropped while it was shown, probably LED current (unverified).
 
 ## Git
 

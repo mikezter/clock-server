@@ -43,7 +43,7 @@ Image ids, as returned by the Worker's `GET /state`:
 | 0 | Clock (NTP, Europe/Berlin) | firmware |
 | 1–7 | Test pattern, smiley, heart, cloud, sun, lightning, battery | Worker (`worker/src/IMAGES.js`) |
 | 8–10 | Matrix rain, Tetris, snake | firmware (`components/matrix_rain/`, `tetris/`, `snake/`) |
-| 11 | All white: disabled, WiFi dropped while it was shown | — |
+| 11 | All white (disabled) | — |
 | 12 | Free drawing from the pixel editor | Worker (Durable Object) |
 | 13–15 | Game of Life, maze, cube | firmware (`components/life/`, `maze/`, `cube/`) |
 | 16 | Current weather ("Weather now" on the control page, drawn by the Worker from Open-Meteo) | Worker (Durable Object) |

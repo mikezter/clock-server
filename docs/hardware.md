@@ -90,7 +90,6 @@ Checked against the linked datasheets in December 2026, at 5 V unless noted.
 | Panel black, WiFi fine | Timer1 interrupt never runs | attach to the NMI, see NOTES.md |
 | Panel dark at 16 MHz | unknown, see below | stay at 8 MHz |
 | Crash during an update over WiFi | NMI fires while flash is written | `id(panel).stop_bcm()` in `ota: on_begin` |
-| WiFi drops on an all-white picture | probably LED current (unverified) | image 11 is disabled; try a 470–1000 µF capacitor and thicker supply wires |
 | Picture scrambled, mirrored or split | wrong LED mapping or bit order | see [porting.md](porting.md) |
 
 **16 MHz:** the one test measured 30.2 µs per transfer. 16 µs on the wire plus about 6 µs of overhead should give 22. The panel stayed dark, but the cause may have been the clock setup and not the voltage.

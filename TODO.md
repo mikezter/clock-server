@@ -6,7 +6,6 @@ Open hardware and firmware tasks. The product idea is in [VISION.md](VISION.md),
 
 - **Settle time of 22 µs.** 21 µs was clean, 15 µs was not, and it was 30 µs until 17 Dec 2026. Test at ≥ 91% brightness with a gradient and a solid block, watch the first five LEDs of the chain. Raise `BCM_SETTLE_US` and `BCM_DEAD_US` if they sparkle.
 - **16 MHz HSPI.** The panel stayed dark, but the measured 30.2 µs doesn't fit 16 MHz (expected: about 22). Read the registers back before blaming the voltage. [docs/hardware.md](docs/hardware.md#fault-finding)
-- **Image 11 (all white).** WiFi dropped while it was shown, cause unverified. Try a 470–1000 µF capacitor and thicker supply wires, then enable it again.
 
 ## Driver
 

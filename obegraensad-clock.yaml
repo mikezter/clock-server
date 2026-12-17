@@ -94,8 +94,7 @@ worker_sync:
   # 100,000/day each on Workers Free (1 s would leave too little for the rest).
   poll_interval: 2s
   # 0 = clock, 1..7, 12 (drawing) and 16 (weather) = bitmap from the Worker,
-  # the ids below = animations in the firmware, 11 = all white (disabled:
-  # WiFi dropped).
+  # the ids below = animations in the firmware, 11 = all white (disabled).
   max_image: 17
   animations: [8, 9, 10, 13, 14, 15, 17]
   disabled: [11]
