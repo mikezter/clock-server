@@ -1,3 +1,5 @@
+import { parseCArrays } from "./carray";
+
 export const DRAW_PAGE = `<!doctype html>
 <html lang="en">
 <head>
@@ -22,8 +24,9 @@ export const DRAW_PAGE = `<!doctype html>
                     height 16 + 15*1.375 + 1 = 37.63 cells.
              The cell size is the largest that fits both the viewport width and
              the height left over for header + buttons, capped at 24px. */
-          --chrome:150px;
+          --chrome:200px;
           --cell:min(24px, calc((100vw - 34px) / 25.44), calc((100vh - var(--chrome)) / 37.63)); }
+  @media (min-width:600px) { :root { --chrome:150px; } }
   @supports (height:100dvh) {
     :root { --cell:min(24px, calc((100vw - 34px) / 25.44), calc((100dvh - var(--chrome)) / 37.63)); }
   }
@@ -39,21 +42,24 @@ export const DRAW_PAGE = `<!doctype html>
   h1 { font-size:17px; font-weight:600; margin:0; }
   p.sub { color:var(--muted); margin:0 0 10px; font-size:12px; text-align:center; }
 
-  #panel { display:grid;
+  .panel { display:grid;
            grid-template-columns:repeat(16, var(--cell));
            grid-template-rows:repeat(16, var(--cell));
            column-gap:calc(var(--cell) * 0.5625);
            row-gap:calc(var(--cell) * 1.375);
            padding:calc(var(--cell) * 0.5);
            background:#000;
-           border-radius:10px; border:1px solid var(--line);
-           touch-action:none; user-select:none; -webkit-user-select:none;
+           border-radius:10px; border:1px solid var(--line); }
+  #panel { touch-action:none; user-select:none; -webkit-user-select:none;
            -webkit-touch-callout:none; cursor:crosshair; }
   .px { background:var(--off); border-radius:2px; pointer-events:none; }
   .px.on { background:var(--on); box-shadow:0 0 calc(var(--cell) * 0.33) rgba(255,255,255,0.85); }
 
-  .bar { display:flex; gap:8px; margin:10px 0 14px; justify-content:center;
-         width:100%; max-width:560px; }
+  .bars { display:flex; flex-direction:column; gap:8px; margin:10px 0 14px;
+          width:100%; max-width:560px; }
+  .bar { display:flex; gap:8px; justify-content:center; flex:3 1 0; }
+  .bar + .bar { flex-grow:2.4; }
+  @media (min-width:600px) { .bars { flex-direction:row; } }
   button { appearance:none; border:1px solid var(--line); background:var(--card);
            color:var(--txt); font-size:14px; padding:10px 12px; border-radius:10px;
            cursor:pointer; touch-action:manipulation; flex:1 1 0; min-width:0;
@@ -63,33 +69,114 @@ export const DRAW_PAGE = `<!doctype html>
                    font-weight:600; flex-grow:1.6; }
   button:disabled { opacity:.7; }
 
-  details { width:100%; max-width:560px; }
+  .code { display:grid; gap:4px 16px; width:100%; max-width:560px; align-items:start; }
+  .code > * { min-width:0; }
+  @media (min-width:600px) { .code { grid-template-columns:1fr 1fr; } }
   summary { color:var(--muted); font-size:13px; cursor:pointer; padding:6px 0; }
   #out { background:#0a0d12; border:1px solid var(--line);
          border-radius:10px; padding:14px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
          font-size:12px; color:#b9c4d4; white-space:pre; overflow-x:auto; margin-top:6px; }
   .hint { color:var(--muted); font-size:12px; margin-top:6px; }
+  .hint.bad { color:#ff7b72; }
+  .bar.small { margin:8px 0; }
   .bar.small button { font-size:13px; padding:8px 10px; }
+  #paste { width:100%; min-height:150px; resize:vertical; display:block; margin-top:6px;
+           background:#0a0d12; color:#b9c4d4; border:1px solid var(--line); border-radius:10px; padding:14px;
+           font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; white-space:pre; }
+  .mini { --cell:3px; border-radius:6px; flex:none; width:max-content; }
+  .mini .px { border-radius:1px; }
+  #found { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  #found:empty { display:none; }
+
+  dialog { border:1px solid var(--line); background:var(--card); color:var(--txt); border-radius:14px;
+           padding:16px; width:min(420px, calc(100vw - 24px)); max-height:calc(100dvh - 24px); }
+  dialog::backdrop { background:rgba(0,0,0,.65); }
+  dialog h2 { font-size:15px; font-weight:600; margin:0 0 12px; }
+  dialog input { width:100%; background:#0a0d12; color:var(--txt); border:1px solid var(--line);
+                 border-radius:10px; padding:10px 12px; font:inherit; font-size:16px; }
+  dialog label { display:block; color:var(--muted); font-size:12px; margin-bottom:4px; }
+  .what { display:flex; gap:14px; align-items:center; margin-bottom:12px; }
+  .what > div:last-child { flex:1; min-width:0; }
+  #icon { font-size:34px; line-height:1.2; margin-top:8px; }
+  #emoji { height:min(230px, 34dvh); overflow-y:auto; margin:8px 0 12px; overscroll-behavior:contain; }
+  #emoji h3 { font-size:11px; font-weight:600; color:var(--muted); margin:8px 0 4px; text-transform:capitalize; }
+  #emoji p { font-size:13px; color:var(--muted); }
+  .emo { display:grid; grid-template-columns:repeat(auto-fill, minmax(40px, 1fr)); }
+  .emo button { border:1px solid transparent; background:none; font-size:24px; line-height:1; padding:7px 0;
+                border-radius:8px; content-visibility:auto; contain-intrinsic-size:40px 40px; }
+  .emo button.on { border-color:var(--accent); background:var(--off); }
+  #saveError { color:#ff7b72; font-size:13px; margin:0 0 10px; }
+  #saveError:empty { display:none; }
+
+  #toast { position:fixed; left:50%; transform:translateX(-50%); z-index:1;
+           bottom:calc(16px + env(safe-area-inset-bottom)); display:flex; gap:12px; align-items:center;
+           width:max-content; max-width:calc(100vw - 24px); background:var(--card); border:1px solid var(--line);
+           border-radius:10px; padding:8px 14px; font-size:13px; box-shadow:0 4px 20px rgba(0,0,0,.6); }
+  #toast[hidden] { display:none; }
+  #toast button { flex:none; padding:5px 10px; font-size:13px; }
 </style>
 </head>
 <body>
   <div class="head"><a href="/">← Control</a><h1>Pixel Editor · 16×16</h1></div>
-  <p class="sub">Tap or drag to paint · start on a lit pixel to erase</p>
+  <p class="sub" id="sub">Tap or drag to paint · start on a lit pixel to erase</p>
 
-  <div id="panel"></div>
+  <div id="panel" class="panel"></div>
 
-  <div class="bar">
-    <button id="clear">Clear</button>
-    <button id="invert">Invert</button>
-    <button id="send" class="primary">Send to clock</button>
+  <div class="bars">
+    <div class="bar">
+      <button id="clear">Clear</button>
+      <button id="invert">Invert</button>
+      <button id="gallery">Gallery</button>
+    </div>
+    <div class="bar">
+      <button id="save">Save</button>
+      <button id="send" class="primary">Send to clock</button>
+    </div>
   </div>
 
-  <details>
-    <summary>C array</summary>
-    <div id="out"></div>
-    <div class="bar small"><button id="copy">Copy C array</button></div>
-    <div class="hint">Paste this into <code>images.h</code> as a new <code>Image16x16</code>.</div>
-  </details>
+  <div class="code">
+    <details>
+      <summary>Copy C array</summary>
+      <div id="out"></div>
+      <div class="bar small"><button id="copy">Copy C array</button></div>
+      <div class="hint">One 16-bit word per row, bit 15 = leftmost pixel.</div>
+    </details>
+    <details>
+      <summary>Paste C array</summary>
+      <textarea id="paste" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="C arrays"
+        placeholder="Image16x16 IMG_HEART = {&#10;  0x0000,&#10;  …&#10;};"></textarea>
+      <div id="found"></div>
+      <div class="hint" id="pasteHint"></div>
+      <div class="bar small">
+        <button id="pasteLoad" disabled>Load into editor</button>
+        <button id="pasteSave" disabled>Save to gallery</button>
+      </div>
+    </details>
+  </div>
+
+  <dialog id="dlg">
+    <form id="saveForm">
+      <h2 id="dlgTitle">Save to gallery</h2>
+      <div class="what">
+        <div id="dlgPreview"></div>
+        <div>
+          <label for="name">Name</label>
+          <input id="name" maxlength="40" required autocomplete="off" enterkeyhint="done">
+          <div id="icon" aria-label="Chosen icon"></div>
+        </div>
+      </div>
+      <label for="search">Icon</label>
+      <input id="search" type="search" placeholder="Search: heart, coffee, Katze…" autocomplete="off">
+      <div id="emoji"></div>
+      <p id="saveError" role="alert"></p>
+      <div class="bar">
+        <button type="button" id="dlgCancel">Cancel</button>
+        <button type="submit" id="saveNew" value="new">Save as new</button>
+        <button type="submit" id="saveOk" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden><span></span><button></button></div>
 
 <script>
   const N = 16;
@@ -107,6 +194,10 @@ export const DRAW_PAGE = `<!doctype html>
       cells.push(d);
     }
   }
+
+  const HINT = document.getElementById("sub").textContent;
+  let current = null; // gallery entry being edited: {id, name, icon}, null = new drawing
+  let dirty = false;  // changed since it was loaded or saved
 
   let painting = false;
   let paintValue = 1; // set on pointerdown: 1 if target was off (=> paint), 0 if on (=> erase)
@@ -144,7 +235,7 @@ export const DRAW_PAGE = `<!doctype html>
               Math.round(from.c + (p.c - from.c) * t), paintValue);
     }
     last = p;
-    render();
+    changed();
   }
 
   panel.addEventListener("pointerdown", e => {
@@ -166,13 +257,15 @@ export const DRAW_PAGE = `<!doctype html>
   window.addEventListener("pointerup", stop);
   window.addEventListener("pointercancel", stop);
 
+  // Starts a new drawing: a following Save must not overwrite the loaded one.
   document.getElementById("clear").onclick = () => {
-    for (let r=0;r<N;r++) for (let c=0;c<N;c++) setCell(r,c,0);
-    render();
+    const undo = snapshot();
+    setDrawing(new Array(N).fill(0), null, true);
+    if (undo.rows.some(Boolean)) toast("Cleared", "Undo", undo);
   };
   document.getElementById("invert").onclick = () => {
     for (let r=0;r<N;r++) for (let c=0;c<N;c++) setCell(r,c, grid[r][c]?0:1);
-    render();
+    changed();
   };
   document.getElementById("copy").onclick = () => {
     navigator.clipboard.writeText(out.textContent).then(() => {
@@ -194,11 +287,7 @@ export const DRAW_PAGE = `<!doctype html>
   }
 
   document.getElementById("send").onclick = async () => {
-    const rows = grid.map(row => {
-      let word = 0;
-      for (let c = 0; c < N; c++) if (row[c]) word |= (1 << (15 - c));
-      return word;
-    });
+    const rows = getRows();
     const b = document.getElementById("send");
     const t = b.textContent;
     b.textContent = "Sending…"; b.disabled = true;
@@ -217,22 +306,300 @@ export const DRAW_PAGE = `<!doctype html>
   };
 
   // Each row is a 16-bit value. Bit 15 = leftmost column (c=0), bit 0 = rightmost.
-  // This matches a typical MSB-first row layout; flip if your draw_image expects LSB-first.
-  function render() {
-    let lines = ["Image16x16 IMG_CUSTOM = {"];
-    for (let r=0;r<N;r++) {
-      let word = 0;
-      for (let c=0;c<N;c++) {
-        if (grid[r][c]) word |= (1 << (15 - c));
-      }
-      const hex = "0x" + word.toString(16).toUpperCase().padStart(4,"0");
-      lines.push("  " + hex + (r < N-1 ? "," : ""));
-    }
-    lines.push("};");
-    out.textContent = lines.join("\\n");
+  function getRows() {
+    return grid.map(row => row.reduce((word, on, c) => on ? word | (1 << (15 - c)) : word, 0));
   }
 
-  render();
+  function render() {
+    const id = plain(current ? current.name : "CUSTOM").toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "CUSTOM";
+    out.textContent = "Image16x16 IMG_" + id + " = {\\n" +
+      getRows().map(w => "  0x" + w.toString(16).toUpperCase().padStart(4, "0")).join(",\\n") + "\\n};";
+    document.getElementById("sub").textContent =
+      current ? current.icon + " " + current.name + (dirty ? " · not saved" : "") : HINT;
+  }
+
+  // ---- Current drawing and its draft ----
+  // Unsaved work is kept in localStorage, so a look at the gallery or a reload
+  // does not lose it. Opening a saved drawing leaves the draft alone until the
+  // first change.
+  function changed() {
+    dirty = true;
+    render();
+    const rows = getRows();
+    try {
+      if (current || rows.some(Boolean)) localStorage.setItem("draft", JSON.stringify({ rows, current }));
+      else localStorage.removeItem("draft");
+    } catch (e) {}
+  }
+  function readDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem("draft") || "null");
+      return d && Array.isArray(d.rows) && d.rows.length === N ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function setCurrent(entry) {
+    current = entry && { id: entry.id, name: entry.name, icon: entry.icon };
+    history.replaceState(null, "", current ? "/draw?id=" + encodeURIComponent(current.id) : "/draw");
+  }
+  function setDrawing(rows, entry, isDirty) {
+    rows.forEach((word, r) => { for (let c = 0; c < N; c++) setCell(r, c, (word >> (15 - c)) & 1); });
+    setCurrent(entry);
+    dirty = false;
+    if (isDirty) changed(); else render();
+  }
+  const snapshot = () => ({ rows: getRows(), current, dirty });
+
+  // Short message at the bottom. action: a snapshot to go back to, or a function.
+  let toastTimer = 0;
+  function toast(text, label, action) {
+    const el = document.getElementById("toast");
+    const b = el.querySelector("button");
+    el.querySelector("span").textContent = text;
+    b.hidden = !label;
+    b.textContent = label || "";
+    b.onclick = () => {
+      el.hidden = true;
+      if (typeof action === "function") action();
+      else setDrawing(action.rows, action.current, action.dirty);
+    };
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, label ? 8000 : 3000);
+  }
+  const openGallery = () => { location.href = "/gallery"; };
+  document.getElementById("gallery").onclick = openGallery;
+
+  function miniPanel(rows) {
+    const p = document.createElement("div");
+    p.className = "panel mini";
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      const d = document.createElement("div");
+      d.className = "px" + (rows[r] & (1 << (15 - c)) ? " on" : "");
+      p.appendChild(d);
+    }
+    return p;
+  }
+
+  // ---- Icon chooser ----
+  const emojiBox = document.getElementById("emoji");
+  const search = document.getElementById("search");
+  const plain = s => s.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "");
+  let emoji = null; // [[group, [[emoji, label, search text], ...]], ...], see scripts/emoji.mjs
+  let icon = "";
+
+  function setIcon(value) {
+    icon = value;
+    document.getElementById("icon").textContent = value;
+    emojiBox.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.textContent === value));
+  }
+  function emojiGrid(list) {
+    const g = document.createElement("div");
+    g.className = "emo";
+    for (const [e, label] of list) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = e; b.title = label; b.setAttribute("aria-label", label);
+      b.classList.toggle("on", e === icon);
+      b.onclick = () => setIcon(e);
+      g.appendChild(b);
+    }
+    return g;
+  }
+  // Every word typed must start a word of the emoji's name or keywords;
+  // emoji with the word in their own name come first.
+  function findEmoji(query) {
+    const words = plain(query).split(" ").filter(Boolean);
+    const hits = [];
+    for (const [, list] of emoji) for (const e of list) {
+      const text = " " + e[2], label = " " + plain(e[1]);
+      if (!words.every(w => text.includes(" " + w))) continue;
+      const score = words.every(w => (label + " ").includes(" " + w + " ")) ? 0
+        : words.every(w => (text + " ").includes(" " + w + " ")) ? 1 : 2;
+      hits.push([score, e]);
+    }
+    return hits.sort((a, b) => a[0] - b[0]).map(h => h[1]);
+  }
+  function note(text) {
+    const p = document.createElement("p");
+    p.textContent = text;
+    emojiBox.replaceChildren(p);
+  }
+  function showEmoji() {
+    if (!emoji) return;
+    emojiBox.scrollTop = 0;
+    if (search.value.trim()) {
+      const hits = findEmoji(search.value);
+      if (hits.length) emojiBox.replaceChildren(emojiGrid(hits)); else note("No icon found");
+      return;
+    }
+    emojiBox.replaceChildren(...emoji.flatMap(([group, list]) => {
+      const h = document.createElement("h3");
+      h.textContent = group;
+      return [h, emojiGrid(list)];
+    }));
+  }
+  async function loadEmoji() {
+    if (emoji) return showEmoji();
+    note("Loading icons…");
+    try {
+      const r = await fetch("/emoji.json");
+      if (!r.ok) throw new Error(r.status);
+      emoji = await r.json();
+      showEmoji();
+    } catch (e) {
+      note("Icons not loaded: " + e.message);
+    }
+  }
+  search.oninput = showEmoji;
+  search.onkeydown = e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault(); // Enter takes the first hit instead of saving
+    const first = search.value.trim() && emojiBox.querySelector("button");
+    if (first) setIcon(first.textContent);
+  };
+
+  // ---- Save dialog ----
+  const dlg = document.getElementById("dlg");
+  const nameInput = document.getElementById("name");
+  const saveError = document.getElementById("saveError");
+
+  // Asks for name and icon and stores the drawing. Resolves to the stored entry,
+  // or to null if cancelled. With an id, "Save" overwrites that entry.
+  function saveDialog({ rows, id, name, icon: startIcon, title }) {
+    return new Promise(resolve => {
+      let saved = null, busy = false;
+      document.getElementById("dlgTitle").textContent = title || "Save to gallery";
+      document.getElementById("dlgPreview").replaceChildren(miniPanel(rows));
+      document.getElementById("saveNew").hidden = !id;
+      nameInput.value = name || "";
+      search.value = "";
+      saveError.textContent = "";
+      setIcon(startIcon || "🎨");
+      dlg.onclose = () => resolve(saved);
+      dlg.oncancel = e => { if (busy) e.preventDefault(); };
+      document.getElementById("dlgCancel").onclick = () => { if (!busy) dlg.close(); };
+      document.getElementById("saveForm").onsubmit = async e => {
+        e.preventDefault();
+        if (busy) return;
+        const asNew = e.submitter && e.submitter.value === "new";
+        const body = { rows, name: nameInput.value.trim(), icon };
+        if (id && !asNew) body.id = id;
+        if (!body.name) { saveError.textContent = "Please enter a name."; return; }
+        busy = true;
+        saveError.textContent = "";
+        try {
+          const r = await fetch("/gallery/items", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (r.ok) {
+            saved = await r.json();
+            dlg.close();
+          } else if (r.status === 404 && body.id) {
+            id = undefined;
+            document.getElementById("saveNew").hidden = true;
+            saveError.textContent = "It was deleted from the gallery. Save again to add it as new.";
+          } else {
+            const info = await r.json().catch(() => ({}));
+            saveError.textContent = "Not saved: " + (info.error || r.status);
+          }
+        } catch (err) {
+          saveError.textContent = "Not saved: " + err.message;
+        }
+        busy = false;
+      };
+      dlg.showModal();
+      nameInput.focus();
+      loadEmoji();
+    });
+  }
+
+  document.getElementById("save").onclick = async () => {
+    const rows = getRows();
+    if (!rows.some(Boolean)) return toast("Nothing drawn yet");
+    const saved = await saveDialog({ rows, ...current });
+    if (!saved) return;
+    try { localStorage.removeItem("draft"); } catch (e) {}
+    setCurrent(saved);
+    dirty = false;
+    render();
+    toast("Saved " + saved.icon + " " + saved.name, "Gallery", openGallery);
+  };
+
+  // ---- Paste C arrays ----
+  // Wrangler may wrap functions in __name() when bundling; the page needs a stand-in.
+  const __name = f => f;
+  const parseCArrays = ${parseCArrays};
+  const paste = document.getElementById("paste");
+  let pasted = []; // readable arrays in the text field
+
+  // IMG_COFFEE_CUP -> "Coffee cup"; the editor's own default name says nothing.
+  function niceName(id) {
+    const s = id.replace(/^(img|image|icon|bitmap)_/i, "").replace(/_+/g, " ").trim();
+    if (!s || s.toLowerCase() === "custom") return "";
+    return (s[0].toUpperCase() + (s === s.toUpperCase() ? s.slice(1).toLowerCase() : s.slice(1))).slice(0, 40);
+  }
+  paste.oninput = () => {
+    const all = parseCArrays(paste.value);
+    const bad = all.filter(a => a.error);
+    pasted = all.filter(a => a.rows);
+    const hint = document.getElementById("pasteHint");
+    const msgs = bad.map(a => (a.name || "Array") + ": " + a.error);
+    if (pasted.length > 1) msgs.unshift(pasted.length + " drawings found, they are saved one after the other.");
+    if (!all.length && paste.value.trim()) msgs.push("No C array found.");
+    hint.textContent = msgs.join(" ");
+    hint.classList.toggle("bad", !pasted.length);
+    document.getElementById("found").replaceChildren(...pasted.map(a => miniPanel(a.rows)));
+    document.getElementById("pasteLoad").disabled = pasted.length !== 1;
+    document.getElementById("pasteSave").disabled = !pasted.length;
+  };
+  document.getElementById("pasteLoad").onclick = () => {
+    const undo = snapshot();
+    setDrawing(pasted[0].rows, null, true);
+    scrollTo({ top: 0, behavior: "smooth" });
+    toast("Loaded into the editor", "Undo", undo);
+  };
+  document.getElementById("pasteSave").onclick = async () => {
+    const list = pasted;
+    let count = 0, saved = null;
+    for (const a of list) {
+      const title = list.length > 1 ? "Save " + (count + 1) + " of " + list.length : "";
+      saved = await saveDialog({ rows: a.rows, name: niceName(a.name), title });
+      if (!saved) break;
+      count++;
+    }
+    if (!count) return;
+    if (count === list.length) { paste.value = ""; paste.oninput(); }
+    toast(count === 1 && saved ? "Saved " + saved.icon + " " + saved.name : "Saved " + count + " of " + list.length,
+      "Gallery", openGallery);
+  };
+
+  // ---- Start: /draw?id=<gallery id> opens a saved drawing, /draw the draft ----
+  (async () => {
+    render();
+    const id = new URLSearchParams(location.search).get("id");
+    const draft = readDraft();
+    if (draft && (!id || (draft.current && draft.current.id === id))) {
+      setDrawing(draft.rows, draft.current, true);
+      return;
+    }
+    if (!id) return;
+    try {
+      const r = await fetch("/gallery/items/" + encodeURIComponent(id));
+      const item = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(r.status === 404 ? "it is no longer in the gallery" : item.error || r.status);
+      if (dirty) return; // already painting
+      setDrawing(item.rows, item, false);
+      if (draft) toast("Your unsaved drawing is still there", "Restore", { ...draft, dirty: true });
+    } catch (e) {
+      setCurrent(null);
+      toast("Not opened: " + e.message);
+    }
+  })();
 
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});

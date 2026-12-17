@@ -1,6 +1,8 @@
 import { SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { weatherFrame } from "../src/weather";
+import { parseCArrays } from "../src/carray";
+import worker from "../src/index";
 
 const BASE = "http://example.com";
 const post = (path, body) =>
@@ -145,6 +147,78 @@ describe("clock-server", () => {
 		expect(rows[10]).not.toBe(plain[10]);
 	});
 
+	it("gallery: save, list, load, overwrite, delete", async () => {
+		const rows = Array.from({ length: 16 }, (_, i) => i * 3);
+		const before = await text("/state");
+		const a = await (await post("/gallery/items", { name: " Coffee ", icon: "☕", rows })).json();
+		expect(a).toMatchObject({ name: "Coffee", icon: "☕", rows });
+		const b = await (await post("/gallery/items", { name: "Cat", icon: "🐈", rows })).json();
+		expect(b.id).not.toBe(a.id);
+		expect(await text("/state")).toBe(before); // saving does not touch the panel
+
+		const path = "/gallery/items/" + a.id;
+		const changed = await post("/gallery/items", { id: a.id, name: "Tea", icon: "🍵", rows: new Array(16).fill(1) });
+		expect(await changed.json()).toMatchObject({ id: a.id, name: "Tea", createdAt: a.createdAt });
+		expect(await (await SELF.fetch(BASE + path)).json()).toMatchObject({ name: "Tea", icon: "🍵" });
+		const list = await (await SELF.fetch(BASE + "/gallery/items")).json();
+		expect(list.map((i) => i.name).sort()).toEqual(["Cat", "Tea"]);
+
+		expect((await SELF.fetch(BASE + path, { method: "DELETE" })).status).toBe(200);
+		expect((await SELF.fetch(BASE + path, { method: "DELETE" })).status).toBe(404);
+		expect((await SELF.fetch(BASE + path)).status).toBe(404);
+		// a deleted drawing is not brought back under its old id
+		expect((await post("/gallery/items", { id: a.id, name: "Tea", icon: "🍵", rows })).status).toBe(404);
+	});
+
+	it("gallery: rejects bad entries", async () => {
+		const good = { name: "X", icon: "☕", rows: new Array(16).fill(0) };
+		for (const bad of [{ name: " " }, { name: "x".repeat(41) }, { icon: "" }, { icon: 5 }, { rows: [1] }, { id: 7 }]) {
+			expect((await post("/gallery/items", { ...good, ...bad })).status).toBe(400);
+		}
+		expect((await SELF.fetch(BASE + "/gallery/items", { method: "POST", body: "null" })).status).toBe(400);
+	});
+
+	// For some minutes after a deploy the busy Durable Object can still run the old
+	// code: the new Worker then calls methods it does not have (seen live 2026-12-17).
+	it("gallery: a Durable Object with old code gives a readable 503, not a crash", async () => {
+		const missing = (name) => async () => {
+			throw new TypeError(`The RPC receiver does not implement the method "${name}".`);
+		};
+		const names = ["listGallery", "getGalleryItem", "saveGalleryItem", "deleteGalleryItem"];
+		const oldPanel = Object.fromEntries(names.map((n) => [n, missing(n)]));
+		const env = { PANEL: { getByName: () => oldPanel } };
+		const body = JSON.stringify({ name: "Cat", icon: "🐈", rows: new Array(16).fill(1) });
+		for (const [path, init] of [
+			["/gallery/items", { method: "POST", body }],
+			["/gallery/items", {}],
+			["/gallery/items/abc", {}],
+			["/gallery/items/abc", { method: "DELETE" }],
+		]) {
+			const r = await worker.fetch(new Request(BASE + path, init), env);
+			expect(r.status).toBe(503);
+			expect((await r.json()).error).toContain("try again");
+		}
+	});
+
+	it("serves the icon data", async () => {
+		const groups = await (await SELF.fetch(BASE + "/emoji.json")).json();
+		const heart = groups.flatMap(([, list]) => list).find(([e]) => e === "❤️");
+		expect(heart[2]).toContain("herz");
+	});
+
+	it("parseCArrays reads pasted C code", () => {
+		const rows = Array.from({ length: 16 }, (_, i) => i * 4097);
+		const hex = rows.map((v) => "0x" + v.toString(16).padStart(4, "0"));
+		expect(parseCArrays(`Image16x16 IMG_A = {\n${hex.join(",\n")}\n};`)).toEqual([{ name: "IMG_A", rows }]);
+		expect(parseCArrays(hex.join(", "))).toEqual([{ name: "", rows }]);
+		const bytes = rows.flatMap((v) => [v >> 8, v & 255]);
+		const two = `/* {1} */ const uint8_t a[32] PROGMEM = {${bytes}}; // x\nstatic const uint16_t b[16] = {{ ${rows}, }};`;
+		expect(parseCArrays(two)).toEqual([{ name: "a", rows }, { name: "b", rows }]);
+		expect(parseCArrays("int c[3] = {1, 2, 3};")).toEqual([{ name: "c", error: "3 values instead of 16" }]);
+		expect(parseCArrays("void f() { return; }")).toEqual([]);
+		expect(parseCArrays("hello")).toEqual([]);
+	});
+
 	it("rejects bad input", async () => {
 		expect((await post("/custom", { rows: [1, 2, 3] })).status).toBe(400);
 		expect((await post("/custom", { rows: new Array(16).fill(70000) })).status).toBe(400);
@@ -154,7 +228,7 @@ describe("clock-server", () => {
 	});
 
 	it("serves the pages", async () => {
-		for (const p of ["/", "/draw", "/weather"]) {
+		for (const p of ["/", "/draw", "/weather", "/gallery"]) {
 			const r = await SELF.fetch(BASE + p);
 			expect(r.status).toBe(200);
 			expect(r.headers.get("Content-Type")).toContain("text/html");

@@ -14,6 +14,12 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
   - `GET /weather` → weather pictograms of `panel-climate` as panel previews (`WEATHER_PAGE`); a tap sends
     the frame via `POST /custom`. Imports `../climate/weather-icons.json`, the file the Go service embeds:
     change icons there, then deploy the Worker and rebuild `panel-climate`
+  - `GET /gallery` → saved drawings (`GALLERY_PAGE`), same look as `/weather`; a tap sends the frame via `POST /custom`,
+    "Edit" opens `/draw?id=<id>`, "Delete" needs a second tap
+  - `GET/POST /gallery/items`, `GET/DELETE /gallery/items/<id>` → JSON entries `{id, name, icon, rows, createdAt}`.
+    POST without `id` adds, with `id` overwrites (404 if it is gone). Max. 500 entries, name max. 40 characters
+  - `GET /emoji.json` → data of the icon chooser (`src/emoji.json`, English and German search words; rebuild with
+    `node scripts/emoji.mjs`)
   - `POST /set`    → sets displayed image; body `{img:<int>, ttl:<seconds>, transition?:<int>}`
   - `POST /reset`  → back to the clock immediately (device dismiss signal)
   - `POST /weather-now` → body `{transition?, ttl?}`: the Worker fetches Open-Meteo (Berlin, like `panel-climate`'s
@@ -32,7 +38,8 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
   - `GET/POST /custom` → read / store the free drawing (POST also switches to image 12)
 - **Durable Object** `Panel` (binding `PANEL`, one instance `getByName("default")`,
   SQLite backend: the only DO backend on Workers Free). Stores `state`
-  `{img, expiresAt, transition?}` and `custom_img` (16 rows) via `ctx.storage.kv`.
+  `{img, expiresAt, transition?}`, `custom_img` (16 rows) and the gallery (one key `gallery:<id>` per
+  drawing) via `ctx.storage.kv`.
   Strongly consistent, unlike the KV namespace used before (old namespace
   `8e8eb8dbe0504f03a12626e460cdfcda` still exists, unbound). Auto-revert is
   server-side: when ttl elapses, `/state` returns 0 (clock mode).
@@ -56,13 +63,21 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
 - Geometry matches the REAL panel measurements: pixel 0.5", h-gap 0.28125",
   v-gap 0.6875" → at cell=24px, column-gap=14px, row-gap=33px (~27:40 ratio).
 - Click/drag to paint; paint-vs-erase decided by the first cell touched.
+- "Save" asks for name and icon and stores the drawing in the gallery; `/draw?id=<id>` edits an entry ("Save"
+  overwrites, "Save as new" copies, "Clear" detaches from the entry). Unsaved work survives a reload as `draft` in
+  localStorage.
+- "Paste C array" reads one or more arrays (`parseCArrays()` in `src/carray.js`) into the editor or the gallery. The
+  page embeds that function via `toString()`: keep it self-contained. The page also defines `__name`, which
+  Wrangler's bundler puts into functions.
+- `DRAW_PAGE` is a template literal: backslashes in its script must be doubled.
 - Outputs an `Image16x16 IMG_CUSTOM = {...}` block (one 16-bit hex word per row).
 - bit order assumes MSB-first (bit 15 = leftmost column, c=0).
   If drawings come out mirrored L-R on the panel, change `(1 << (15 - c))`
-  to `(1 << c)` in render().
+  to `(1 << c)` in getRows() (and back in setDrawing()).
 
 ## Deploy
-`npx wrangler deploy` (from `worker/`). Tests: `npx vitest run` (routes, expiry, custom drawing).
+`npx wrangler deploy` (from `worker/`). The Durable Object can run the old code for some minutes after a
+deploy (seen: 3 min); until then new `Panel` methods fail with "The RPC receiver does not implement the method". Tests: `npx vitest run` (routes, expiry, custom drawing, gallery, C array parser).
 
 ## Next planned feature
 More library images (`src/IMAGES.js` + buttons in `PAGE.js`) now only need a Worker
