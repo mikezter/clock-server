@@ -1,7 +1,8 @@
 #pragma once
 
 // LED mapping of the Obegränsad panel, free of ESPHome dependencies so a host
-// test can check the real code. LED mapping based on
+// test can check the real code. The OBEGRÄNSAD LED table is from
+// https://github.com/phiten/esphome-ikea-led-matrix, whose driver is based on
 // https://github.com/frumperino/FrekvensPanel by /u/frumperino (goodwires.org).
 
 #include <cstdint>

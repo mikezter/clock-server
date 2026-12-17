@@ -25,11 +25,14 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
 | `components/maze/` | A maze carves itself, gets flooded by a BCM light-wave from the entrance and solved from start to finish; unified lit-wall style with YAML options `mode: 8x8` (default, 1 px corridors with Top+Right outer walls) | `7x7` (`wide_7x7: none|centered|random`) | `5x5` (2 px corridors) and `flood_all: true` (default) / `false` |
 | `components/cube/` | Rotating wireframe cube with hidden edges removed |
+| `components/lava/` | Slowly morphing metaballs |
+| `components/worker_sync/` | Non-blocking polling of the Worker |
 | `sim/` | Host simulator: runs the animations on the PC, terminal/GIF output (`sim/README.md`) |
 | `worker/` | Cloudflare Worker: control page, pixel editor, image library, panel state |
 | `climate/` | Go service that shows SwitchBot temperature/humidity on the panel |
 | `gamepad/` | Go service (`panel-gamepad`) bridging a paired Bluetooth DualShock 4 to Tetris and Snake over LAN UDP |
 | `build.sh` | `esphome` wrapper with a shared build cache |
+| `docs/` | Hardware reference, porting guide, origins and sources, blog posts, logs |
 
 ## What the panel shows
 
@@ -44,6 +47,7 @@ Image ids, as returned by the Worker's `GET /state`:
 | 12 | Free drawing from the pixel editor | Worker (Durable Object) |
 | 13–15 | Game of Life, maze, cube | firmware (`components/life/`, `maze/`, `cube/`) |
 | 16 | Current weather ("Weather now" on the control page, drawn by the Worker from Open-Meteo) | Worker (Durable Object) |
+| 17 | Lava | firmware (`components/lava/`) |
 
 Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; images 12 and 16 are refetched when their revision changes.
 
@@ -53,17 +57,19 @@ Images expire on the Worker (TTL), then the panel goes back to the clock.
 
 - IKEA Obegränsad
 - Wemos D1 Mini (ESP8266)
-- Five wires to the panel's controller board:
+- `5V`, `G` and four signal wires to the panel's pads, plus one to the button:
 
 | Panel signal | GPIO | Wemos D1 Mini | |
 |--------------|------|---------------|---|
 | Latch (`CLA`) | 12 | `D6` | frame commit (kept free of MISO via direct HSPI regs) |
 | Clock (`CLK`) | 14 | `D5` | HSPI SCLK (8 MHz) |
 | Data (`IN`) | 13 | `D7` | HSPI MOSI |
-| Enable / brightness (`EN`) | 5 | `D1` | PWM, inverted, 300 Hz (+ `pwm_sync_pin`) |
+| Enable / brightness (`EN`) | 5 | `D1` | output enable, active low; timed by the driver |
 | Button | 4 | `D2` | input, pull-up, inverted |
 
-The LEDs are spaced about twice as far apart vertically as horizontally, so bitmaps are drawn squat. The pixel editor previews with the real spacing.
+The LEDs sit 20 mm apart horizontally and 30 mm vertically, so bitmaps are drawn squat. The pixel editor previews with the real spacing.
+
+Photos, logic levels, driver chips and fault finding: [docs/hardware.md](docs/hardware.md).
 
 ## Firmware
 
@@ -74,9 +80,9 @@ cp secrets.yaml.example secrets.yaml      # WiFi + fallback hotspot password
 esphome run obegraensad-clock.yaml        # or ./build.sh run obegraensad-clock.yaml
 ```
 
-The Worker URL (`clock-server.mikezter.workers.dev`) is hardcoded in `obegraensad-clock.yaml`; change it if you deploy your own. Polling uses plain HTTP on purpose: a TLS handshake every 5 s tripped the ESP8266's watchdog.
+The Worker URL (`clock-server.mikezter.workers.dev`) is hardcoded in `obegraensad-clock.yaml`; change it if you deploy your own. Polling uses plain HTTP on purpose: TLS handshakes tripped the ESP8266's watchdog.
 
-**Button:** while an image is shown, it dismisses it (back to the clock, `POST /reset`). On the clock it steps the brightness: off → 1 → 5 → 20 → 60 → 239.
+**Button:** while an image is shown, it dismisses it (back to the clock, `POST /reset`). On the clock it steps the brightness: off → 5 → 20 → 45 → 75 → 100%.
 
 **Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0–100%), on/off switch, `"Snake Smooth"` switch, `"Snake Step"` slider (50–700 ms, default 200 ms), `"Tetris Shadow"` switch, `"Tetris Lock Bleed"` switch, `"Tetris Line Clear"` select (`Game Boy` / `NES`), "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
 
@@ -89,16 +95,30 @@ external_components:
 
 display:
   - platform: obegraensad_panel
+    id: panel
     rotation: 90
     latch_pin: 12
     clock_pin: 14
     data_pin: 13
     spi: true
     spi_frequency: 8MHz
-    pwm_sync_pin: 5
+    bcm: true
+    oe_pin: 5
+    bcm_preset: 10bit_60fps
+    tone_curve: cie1931
+    update_interval: 16ms
+    lambda: |-
+      it.filled_rectangle(4, 4, 8, 8);
+
+# The driver's timer must stop before flash is written.
+ota:
+  - platform: esphome
+    on_begin:
+      then:
+        - lambda: 'id(panel).stop_bcm();'
 ```
 
-`obegraensad-simple.yaml` is a complete minimal example.
+Set the brightness with `id(panel).set_brightness(0..1)`. `obegraensad-simple.yaml` is a complete minimal example.
 
 ## Worker
 
@@ -151,7 +171,14 @@ systemctl --user enable --now panel-gamepad  # unit: gamepad/panel-gamepad.servi
 
 ## The driver
 
-`components/obegraensad_panel` is a native ESPHome `DisplayBuffer` (rewritten Nov 2026, no Adafruit GFX, no `lib_deps`). The frame is 16 × `uint16_t` (32 bytes) already in shift-out order. On ESP8266 (`spi: true`, `spi_frequency: 8MHz`), direct HSPI register writes send all 256 bits in a single uninterrupted 32-byte FIFO burst (~38 µs, ~20× faster than bit-banging) without `SPI.begin()` claiming `GPIO12` (Latch). `pwm_sync_pin` aligns each dimmed shift-out into a quiet window right after a 300 Hz PWM edge, eliminating partial-brightness flicker at 30 fps. Bit-bang (`spi: false`) stays available as a fallback. A frame is sent every 33 ms even if unchanged, so a glitched frame heals at once.
+`components/obegraensad_panel` is a native ESPHome display driver without external libraries. Every LED can show 1,024 brightness levels, although the panel's chips only know on and off:
+
+- **Hardware SPI** sends all 256 bits in 32 µs (8 MHz). Bit-banging took 770 µs.
+- **Binary code modulation** shows ten bit planes of different length, about 213 times per second, timed by a hardware timer.
+- **No flicker from the 3.3 V signals:** the LEDs are off while bits are shifted, so no level shifter is needed.
+- **CIE 1931 tone curve:** animations work with perceived brightness.
+
+How it came about: [part 1, the transfer](docs/blog/part-1-quiet-rail.md) and [part 2, grey levels](docs/blog/part-2-grey-levels.md). Timing, presets and rules for changes: [NOTES.md](components/obegraensad_panel/NOTES.md). Other panels, e.g. the FREKVENS: [docs/porting.md](docs/porting.md).
 
 ## Known limitations
 
@@ -159,8 +186,17 @@ systemctl --user enable --now panel-gamepad  # unit: gamepad/panel-gamepad.servi
 - **No auth yet:** `/set` can be gated by an optional `TOKEN` secret (`X-Token` header), currently unused.
 - **Polling, not push:** up to 2 s delay (~1 s on average). MQTT remains an option for push and many panels; see `VISION.md`.
 
-## Lineage
+## Origins and credits
 
-Started as a fork of [phiten/esphome-ikea-led-matrix](https://github.com/phiten/esphome-ikea-led-matrix) (Frekvens driver by frumperino, Obegränsad port by phiten). In Nov 2026 the firmware repo (`mikezter/esphome-ikea-led-matrix`, archived) and the Worker repo were merged into this monorepo with both histories kept. The Frekvens component was dropped.
+The firmware began as a fork of [phiten/esphome-ikea-led-matrix](https://github.com/phiten/esphome-ikea-led-matrix), an ESPHome component. The line before and after it:
 
-Product vision and roadmap: [`VISION.md`](VISION.md).
+1. [frumperino/FrekvensPanel](https://github.com/frumperino/FrekvensPanel): Arduino library for the FREKVENS
+2. [prashnts](https://github.com/prashnts/esphome-frekvens-panel) (Prashant Sinha): made it an ESPHome component; [Palakis](https://github.com/Palakis/esphome-frekvens-panel) (Stéphane Lepin) updated it
+3. [phiten](https://github.com/phiten/esphome-ikea-led-matrix): added the OBEGRÄNSAD, with thanks to [SpeckiJ](https://github.com/SpeckiJ/esphome-ikea-led-matrix); later fixes by Sascha Seidel and Markus Langer
+4. This repository: driver rewritten in Nov 2026, the FREKVENS part dropped. phiten's LED table is still in use.
+
+In Nov 2026 the firmware repository (`mikezter/esphome-ikea-led-matrix`, archived) and the Worker repository were merged here, with both histories kept. [ph1p/ikea-led-obegraensad](https://github.com/ph1p/ikea-led-obegraensad) is an independent project and not an ancestor.
+
+Comparison with other drivers and all sources: [docs/prior-art.md](docs/prior-art.md). Font: 04B_03 by Yuji Oshimoto.
+
+Product idea: [VISION.md](VISION.md). Open tasks: [TODO.md](TODO.md).

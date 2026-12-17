@@ -2,6 +2,8 @@
 
 *Engineering notes from adding Binary Code Modulation (BCM) and safe multi-bit/FPS presets to the IKEA OBEGRÄNSAD 16×16 LED matrix on a Wemos D1 Mini, 2026-12-16.*
 
+> Log, kept as written. The driver has changed since (55 µs dead time instead of 68, 160 MHz CPU): current numbers are in [NOTES.md](../../components/obegraensad_panel/NOTES.md), the retold version is [blog part 2](../blog/part-2-grey-levels.md).
+
 ---
 
 ## Starting point
@@ -103,4 +105,4 @@ Several firmware animations (matrix rain, snake, life, cube, and lava) use BCM g
 
 ## Further Reading & Ideas
 
-For a deep-dive comparison against external shift-register BCM/PWM implementations (Spritesmods, Batsocks, Blinkenbox, `ph1p`, `VIPnytt`, MIBAM, HUB75), FREKVENS/multi-panel portability, live video streaming, and the optimization roadmap (including inline sub-10 µs LSB roll-up and direct HSPI packing), see [BCM_IDEAS_AND_GUIDE.md](BCM_IDEAS_AND_GUIDE.md).
+For a deep-dive comparison against external shift-register BCM/PWM implementations (Spritesmods, Batsocks, Blinkenbox, `ph1p`, `VIPnytt`, MIBAM, HUB75), FREKVENS/multi-panel portability, live video streaming, and the optimization roadmap (including inline sub-10 µs LSB roll-up and direct HSPI packing), see [prior-art.md](../prior-art.md), [porting.md](../porting.md) and [TODO.md](../../TODO.md).

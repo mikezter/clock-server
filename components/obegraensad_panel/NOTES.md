@@ -1,27 +1,109 @@
 # obegraensad_panel: notes for changes here
 
-Read before touching the driver, the canvas, the LED mapping or the pins. Entry point for the repo: `../../AGENTS.md`.
+Read before touching the driver, the canvas, the LED mapping or the pins. Entry point for the repo: `../../AGENTS.md`. This file is the only place for driver timing and presets. Wiring, logic levels and fault finding: `../../docs/hardware.md`. Other panels: `../../docs/porting.md`. How it came about: `../../docs/log/`.
 
 ## What lives here
 
-- `components/obegraensad_panel/`: the display driver (`display.py`, `obegraensad_panel.{h,cpp}`) plus three ESPHome-free parts the simulator shares: `canvas.h` (the logical 16x16 picture everything draws into: rows, MSB = leftmost, `PLANES` bit planes of brightness), `panel_map.h` (LED mapping, rotation permutation, canvas -> frame) and `transition.{h,cpp}` (scene transitions: dissolve, wipe, fall, brightness dip; wipe and fall in four directions). The display lambda calls `id(panel).set_scene(key, transition)` each frame; a key change starts a transition from the picture last shown: the Worker's transition code (`kind * 4 + direction`, `Transition::start_coded()`), or one picked at random for code 0 (then fall always comes from the top). The panel also owns the brightness: the brightness number calls `id(panel).set_brightness(0..1)`, the panel writes it to `brightness_output` (so both device displays need `id: panel` and `brightness_output: matrix_brightness`)
+- `display.py`, `obegraensad_panel.{h,cpp}`: the display driver.
+- Four parts without ESPHome, shared with the simulator:
+  - `canvas.h`: the logical 16x16 picture everything draws into (rows, MSB = leftmost, `PLANES` bit planes).
+  - `tone_curve.h`: perceived brightness to duty cycle.
+  - `panel_map.h`: LED mapping, rotation permutation, canvas to shift-out words.
+  - `transition.{h,cpp}`: scene transitions (dissolve, wipe, fall, brightness dip; wipe and fall in four directions).
+- **Scenes:** the display lambda calls `id(panel).set_scene(key, transition)` each frame. A key change starts a transition from the picture last shown: the Worker's code (`kind * 4 + direction`, `Transition::start_coded()`), or a random one for code 0 (then fall always comes from the top).
+- **Brightness:** the panel owns it. The brightness number calls `id(panel).set_brightness(0..1)`, so both devices need `id: panel`. With `bcm: true` the ISR applies it through `EN`; without, the panel writes to `brightness_output`.
 
-## Driver invariants
+## Invariants
 
 - The LED mapping (`LOOKUP_TOP`/`LOOKUP_BOTTOM` + `led_index()`) and the shift-out order must stay bit-exact: LED `i` lives at `frame_[i % 16]`, bit `i / 16`; words go out in order, LSB first, then a latch pulse. Getting this wrong scrambles the image.
-- Everything is drawn in logical coordinates into the canvas `screen_`: `set_rotation()` is overridden so the ESPHome base class keeps rotation 0, and the display rotation lives only in the permutation built once in `setup()` (`build_perm()` in `panel_map.h`), which turns the canvas into the frame. Its transform must mirror `DisplayBuffer::draw_pixel_at()`. A throwaway host test (Dec 2026) checked the canvas -> permutation -> frame path bit-exact against the old path (base-class rotation -> `led_index()` per pixel) for all four rotations with random on/off draw sequences, and failed on a deliberate bug; rebuild such a test for changes here.
-- Grey levels (BCM): `Canvas::PLANES` is set at compile time via `OBEGRAENSAD_BCM_PLANES` (configured from `bcm_preset` in `display.py`: `4bit_30fps`, `6bit_60fps`, `7bit_60fps`, `8bit_60fps`, `9bit_60fps`, `10bit_60fps`, or validated custom `bcm_planes`/`bcm_lsb_us` up to 10-bit / 1,024 levels @ ~207–244 Hz on `obegraensad-clock`). Animations always draw in pure perceptual `0..255` brightness; `tone_curve: linear | quad | cie1931` (`OBEGRAENSAD_TONE_CURVE=0|1|2`) converts perceptual `Canvas::set()` values to `PLANES`-bit linear BCM duty in `tone_curve.h` (`cie1931` uses a 0-RAM `PROGMEM` LUT; `Canvas::set_cie()` / `set_linear()` remain available for direct callers). With `bcm: true` and `oe_pin: ${brightness_pin}`, a non-blocking `IRAM_ATTR` FRC1 NMI Timer1 ISR (`ETS_FRC_TIMER1_NMI_INTR_ATTACH`, `TIM_DIV16`, `TIM_EDGE`, matching `core_esp8266_waveform_pwm` — standard `timer1_attachInterrupt` / IRQ 9 never fired on this board) drives `EN` (`GPIO5`) and 8 MHz HSPI directly (`BLANK_SETTLE` -> `SHIFT_START` -> `LATCH_AND_SHOW`), shifting every active slot at 0 mA LED load (`EN` HIGH >= 22 µs; 55 µs dead time = 22 µs settle + 33 µs HSPI shift). By default (`split_msb: true`), plane 0 (MSB) is interleaved as two halves (`[p0/2, p1, p0/2, p2..pN-1]`, 0 extra `BcmBuffer` RAM), halving the longest pulse (`2048 -> 1024 µs`), doubling effective midpoint frequency (~413 Hz), and suppressing `511 <-> 512` transition artifacts. Global brightness (`set_brightness(0..1)`) scales each slot's ON-time with a quadratic curve down to ~3% duty: slots with `2..9 µs` ON-time run inline via `ESP.getCycleCount()` (`cpu_mhz_`-scaled, 80 & 160 MHz safe) inside `LATCH_AND_SHOW` (saving 1 NMI per rolled slot and holding full 10-bit depth down to 50%, 9-bit to 25%, 7-bit to 7%, and 6-bit at the 3% night floor), and slots below `2 µs` are gracefully skipped (folding their slot time evenly across the two MSB settles so refresh stays locked near ~207–244 Hz and active planes keep exact binary ratios). `update()` clears `bcm_swap_pending_` with a memory barrier before staging active planes directly into the double-buffered `uint32_t words[PLANES][8]` back buffer via single-pass `rows_to_hspi_words()` (with all-zero and identical-to-plane-0 `memcpy` fast paths); the ISR swaps atomically at slot 0. `ota: on_begin` and `on_shutdown()` call `stop_bcm()` to detach the NMI, disable Timer1, and blank `EN` cleanly before flash writes. The non-BCM path (`bcm: false`) remains available as fallback. Full write-up: `../../BCM_JOURNEY.md` and `../../BCM_IDEAS_AND_GUIDE.md`.
-- The Nov 2026 rewrite was checked by a throwaway host test that recorded every pin write of the old Adafruit-based driver and the new one. For further driver changes, rebuild such a test against `git show 12d993d^:components/obegraensad_panel/obegraensad-driver.cpp` (stub `Arduino.h`/`Adafruit_GFX.h` and the ESPHome headers), and check that it fails on a deliberate bug.
-- The shift-out uses `ISRInternalGPIOPin` (direct register writes). `InternalGPIOPin::digital_write` on the ESP8266 goes through Arduino `digitalWrite` (with waveform/PWM checks), so keep it out of the hot loop. Keep the 1 µs clock/latch pulses unless tested on hardware.
-- Animations draw into the canvas only from `render()`; Tetris, Snake and the other games pause their `update()` when they were not rendered for 1 s, and continue where they stopped.
-- Frames are sent on every update (16 ms / 60 fps on `obegraensad-clock`, 33 ms / 30 fps on `obegraensad-simple`) on purpose, so a glitched frame is fixed right away. Don't add "skip unchanged frames" without a periodic resend.
-- No `lib_deps`. Adafruit GFX/BusIO/Wire/SPI were removed; ESPAsyncTCP comes in via `web_server`.
+- Everything is drawn in logical coordinates into `screen_`. `set_rotation()` is overridden so the base class keeps rotation 0; the rotation lives only in the permutation built once in `setup()` (`build_perm()` / `build_hspi_perm()`). Its transform must mirror `DisplayBuffer::draw_pixel_at()`.
+- Animations draw only from `render()`, in perceived brightness 0..255. They never deal with planes or curves.
+- The picture on the panel is resent all the time, so a wrong bit heals at once: with BCM by the ISR, without by `update()`. Don't skip unchanged frames on the non-BCM path.
+- No `lib_deps`. ESPAsyncTCP comes in via `web_server`.
 
-## Pins and SPI (ESP8266)
+**Host tests.** Two throwaway tests checked earlier rewrites; rebuild one for changes here and make sure it fails on a deliberate bug.
+- Dec 2026: canvas to frame, bit-exact against the old path, all four rotations, random draw sequences.
+- Nov 2026: every pin write against the old Adafruit-based driver, `git show 12d993d^:components/obegraensad_panel/obegraensad-driver.cpp` (stub `Arduino.h`, `Adafruit_GFX.h` and the ESPHome headers).
 
-- Pins (Wemos D1 Mini, since the HSPI rewire of Dec 2026): latch `GPIO12` (`D6`), clock `GPIO14` (`D5`, HSPI SCLK), data `GPIO13` (`D7`, HSPI MOSI), button `GPIO4` (`D2`, input, pullup, inverted), brightness PWM `GPIO5` (`D1`, inverted, `esp8266_pwm` 300 Hz). Before the rewire: clock `GPIO4`, data `GPIO5`, button `GPIO13`, brightness `GPIO14`, latch unchanged. Wiring photo and table: `../../HSPI_JOURNEY.md`.
-- Config (display block in both device YAMLs): `spi: true`, `spi_frequency: 8MHz`, `pwm_sync_pin: ${brightness_pin}`.
-- Hardware HSPI (`spi: true`, `spi_frequency: 8MHz`): drives ESP8266 `SPI1` registers directly (`pinMode(14, SPECIAL)` / `pinMode(13, SPECIAL)` only), leaving `GPIO12` (`D6`) as a normal GPIO for Latch (avoids `SPI.begin()` hijacking MISO and avoids boot-strapping pin `D8`/GPIO15). All 256 bits (32 bytes = 8 × `uint32_t` via `pack_frame_words()`) go out in one uninterrupted FIFO burst (`SPI1W0..SPI1W7`, Mode 0, LSB-first).
-- Clock divider note: configure `SPI1C`/`SPI1U`/`SPI1U1` *before* writing `SPI1CLK`, and use `n >= 3` (`l = n`, `h = (n+1)/2 - 1`). Tested on hardware (Dec 2026, `write_frame_()` min/avg/max): bit-bang `769.9/773.9/832.5 µs`, 1 MHz `262.8/271.2/298.1 µs`, 4 MHz `69.7/77.6/106.6 µs`, 8 MHz `37.6/47.8/64.7 µs` (32 µs wire + 5.6 µs pack/latch), all clean; 16 MHz stays blank on 3.3 V logic. Bit-bang (`spi: false`) remains selectable as fallback.
-- Anti-flicker PWM sync (`pwm_sync_pin: GPIO5`): when dimmed (`0 < brightness < 1`), `wait_pwm_quiet_()` aligns each 38 µs shift-out into the quiet window right after a 300 Hz `EN` edge (+ 15 µs settle; LEDs-OFF edge up to 85%, LEDs-ON edge above 85%). At 100% brightness (`esp8266_pwm` stops the waveform and holds `EN` LOW), `write_frame_()` briefly blanks `EN` HIGH (`GPOS`/`GPOC`) for ~53 µs (0.16% of a 33 ms frame, invisible) so HSPI shifts with 0 mA LED load and zero ground bounce. Result: no flicker at any level `1..239` at 30 fps. Full write-up: `../../HSPI_JOURNEY.md`.
-- If flicker comes back: first set `display_update_interval` (`common.yaml`) to `2s`. If that is rock solid, the glitches come from the shift-out colliding with `EN` edges or LED current (as in Dec 2026), not from the panel or the data.
+## BCM: the cycle
+
+`bcm: true` with `oe_pin` hands `EN` and Timer1 (FRC1, 5 MHz ticks) to the driver. One slot per plane, three ISR states:
+
+| State | Does | Then waits |
+|---|---|---|
+| `BLANK_SETTLE` | `EN` high, next slot; at slot 0 swap buffers if one is pending | 22 µs, or the unused ON-time when dimmed |
+| `SHIFT_START` | 8 words into `SPI1W0..7`, start the burst | 33 µs (32 µs on the wire) |
+| `LATCH_AND_SHOW` | latch pulse (1 µs), `EN` low | the slot's ON-time |
+
+- **Dead time:** 55 µs per slot. `BCM_SETTLE_US` 22 + `BCM_SHIFT_US` 33 in the `.cpp` must match `BCM_DEAD_US` in `display.py`.
+- **Settle time:** at ≥ 91% brightness, 15 µs left glitches on the first 3-5 shifted bits; 21 µs was clean. It was 30 µs until 17 Dec 2026. 22 µs leaves little margin, and no panel test of that value is recorded (see `TODO.md`).
+- **Short pulses:** ON-times of 2-9 µs are counted in CPU cycles inside `LATCH_AND_SHOW`, because entering and leaving the ISR takes a few µs. This also saves an interrupt.
+- **`split_msb: true`** (default): plane 0 is shown as two halves, `[p0/2, p1, p0/2, p2..pN-1]`. Halves the longest pulse, doubles the flicker rate around mid-grey, avoids the jump between 511 and 512. One more slot, no extra RAM.
+- **CPU clock:** `common.yaml` sets 160 MHz. Timer1 and HSPI still run from 80 MHz; cycle counts scale with `cpu_mhz_`.
+
+### Presets
+
+At full brightness, with `split_msb`, calculated from the timing above (`display.py` uses the same formula):
+
+| Preset | Levels | LSB | Refresh | Lit | Interrupts/s | All planes down to (duty) |
+|---|---:|---:|---:|---:|---:|---|
+| `4bit_30fps` (simple device) | 16 | 320 µs | 197 Hz | 95% | 2,960 | 3% |
+| `6bit_60fps` | 64 | 72 µs | 203 Hz | 92% | 4,270 | 3% |
+| `7bit_60fps` | 128 | 36 µs | 200 Hz | 91% | 4,790 | 5.6% |
+| `8bit_60fps` | 256 | 20 µs | 179 Hz | 91% | 4,830 | 10% |
+| `9bit_60fps` | 512 | 8 µs | 216 Hz | 88% | 6,250 | 25% |
+| **`10bit_60fps`** (clock) | 1,024 | 4 µs | 213 Hz | 87% | 6,600 | 50% |
+
+`display.py` rejects a config, including custom `bcm_planes`/`bcm_lsb_us`, with an LSB below 4 µs, a refresh below 120 Hz or below 2.5 × the frame rate, or more than 9,000 interrupts/s (WiFi).
+
+### Dimming
+
+`set_brightness()` maps the slider quadratically to 3-100% duty and scales every slot. Planes that would fall below 2 µs are dropped; their time goes into the pauses of the two MSB halves, so the refresh stays put. `10bit_60fps`:
+
+| Duty | Slider | Planes left | Refresh |
+|---:|---:|---:|---:|
+| 100% | 100 | 10 | 213 Hz |
+| 50% | 70 | 10 | 232 Hz |
+| 25% | 48 | 9 | 237 Hz |
+| 10% | 27 | 8 | 240 Hz |
+| 3% | 1 | 6 | 244 Hz |
+
+### Tone curve
+
+`tone_curve: linear | quad | cie1931` converts perceived 0..255 to duty in `Canvas::set()`. The component's default is `quad`, `common.yaml` sets `cie1931`. The CIE table is in `PROGMEM`, so never read it from the ISR. `set_cie()` and `set_linear()` bypass the setting. With CIE, 10 bits give 236 distinct steps, 44 of them in the darkest quarter (7 bits: 123 and 6).
+
+### Buffers
+
+`update()` clears `bcm_swap_pending_`, then packs the active planes into the back buffer (`uint32_t words[PLANES][8]`, 640 B for both at 10 bits), then sets it again, with memory barriers in between. The order matters: `noInterrupts()` does not mask the NMI. Empty planes and planes equal to plane 0 take a shortcut.
+
+### NMI rules
+
+- Attach with `ETS_FRC_TIMER1_NMI_INTR_ATTACH`, as `core_esp8266_waveform_pwm.cpp` does. `timer1_attachInterrupt` (IRQ 9) never fired in this build; the reason is unknown (`docs/log/BCM_JOURNEY.md`).
+- Everything the ISR touches lives in IRAM or DRAM: no flash functions, no `ESP_LOG*`, no `PROGMEM`, no float.
+- Detach before any flash write: `ota: on_begin` and `on_shutdown()` call `stop_bcm()`. Keep `restore_from_flash: false` and `restore_value: false`.
+- `bcm: true` excludes `esp8266_pwm`, `brightness_output` and `pwm_sync_pin`. Nothing else may use Timer1.
+
+## HSPI
+
+- `spi: true` writes the `SPI1` registers directly and switches only `GPIO14` and `GPIO13` to the peripheral. `GPIO12` stays the latch; `SPI.begin()` would claim it as MISO.
+- Write `SPI1C`/`SPI1U`/`SPI1U1` before `SPI1CLK`, or the divider's low bits read back as zero. Use `n >= 3`, `l = n`, `h = (n+1)/2 - 1`.
+- 256 bits go out in one burst from the 64-byte FIFO, mode 0, LSB first.
+- Transfer incl. packing and latch, min/avg/max at 80 MHz CPU, Dec 2026:
+
+| | min | avg | max |
+|---|---:|---:|---:|
+| bit-bang | 769.9 µs | 773.9 µs | 832.5 µs |
+| 1 MHz | 262.8 µs | 271.2 µs | 298.1 µs |
+| 4 MHz | 69.7 µs | 77.6 µs | 106.6 µs |
+| **8 MHz** | **37.6 µs** | **47.8 µs** | **64.7 µs** |
+
+16 MHz stayed dark, for reasons not settled (`docs/hardware.md`). The config allows up to 8 MHz.
+
+## Without BCM (`bcm: false`, fallback)
+
+Black and white only, brightness through a PWM output on `EN` (300 Hz; 1 kHz and 5 kHz gave more glitches).
+
+- `pwm_sync_pin`: when dimmed, the transfer waits for a PWM edge plus 15 µs. At 100%, `EN` goes high for about 53 µs around the transfer. Clean at every level at 30 fps.
+- `spi: false` bit-bangs with `ISRInternalGPIOPin`. Keep `InternalGPIOPin::digital_write` out of the loop (it goes through Arduino's `digitalWrite`) and keep the 1 µs pulses unless tested on the panel.
+- `log_timing: true` logs the transfer time every 10 s.
+- If flicker comes back: set `display_update_interval` to `2s`. If that is clean, the transfer collides with `EN` edges or LED current.

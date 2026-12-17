@@ -2,6 +2,10 @@
 
 *Engineering notes from one evening rewiring an IKEA OBEGRÄNSAD 16×16 LED matrix on a Wemos D1 Mini (ESP8266), 2026-12-15.*
 
+> Log, kept as written. The driver has changed since: current numbers are in [NOTES.md](../../components/obegraensad_panel/NOTES.md), the retold version is [blog part 1](../blog/part-1-quiet-rail.md).
+>
+> Later note on the 16 MHz row: 30.2 µs does not fit 16 µs on the wire plus about 6 µs of overhead, so the blank panel may have been a clock setup problem and not the limit of 3.3 V logic.
+
 ---
 
 ## Starting point
@@ -39,13 +43,13 @@ All panel-side pads, plus `5V`, `G`, and `D6` (`CLA` Latch) stayed untouched:
 | Brightness | `EN` | `D5` (`GPIO14`) | **`D1`** (`GPIO5`, 300 Hz PWM) |
 | Latch | `CLA` | `D6` (`GPIO12`) | **`D6`** (`GPIO12`, untouched) |
 
-![Before/after wiring of the D1 Mini inside the OBEGRÄNSAD: bit-bang on the left, HSPI on the right](obegraensad-hspi-rewire.png)
+![Before/after wiring of the D1 Mini inside the OBEGRÄNSAD: bit-bang on the left, HSPI on the right](../img/obegraensad-hspi-rewire.png)
 
 To verify soldering immediately without risking new SPI code at the same time, we OTA-flashed the new pin map (still bit-bang) right before unplugging power, moved the 4 wires, routed `EN` (PWM) along the bottom away from the SPI lines, and cleared all wires off the gold meander WiFi antenna.
 
 | Before (bit-bang) | After (HSPI) |
 |---|---|
-| ![D1 Mini wiring before the rewire: wires taped together and running across the WiFi antenna](wiring-before.png) | ![D1 Mini wiring after the rewire: wires routed around the board, clear of the antenna, fixed with hot glue](wiring-after.png) |
+| ![D1 Mini wiring before the rewire: wires taped together and running across the WiFi antenna](../img/wiring-before.png) | ![D1 Mini wiring after the rewire: wires routed around the board, clear of the antenna, fixed with hot glue](../img/wiring-after.png) |
 
 On power-up: instant working clock and button, identical bit-bang timing (`769.8 µs`), and an unexpected **+8 dB WiFi RSSI improvement** (`-67 dB` → `-59 dB`) just from getting green wires off the PCB antenna.
 
