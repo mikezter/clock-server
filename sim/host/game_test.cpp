@@ -341,7 +341,16 @@ void test_breakout_manual_and_timeout() {
   b.on_input(Breakout::Input::ACTION);
   CHECK(b.is_manual(), "breakout enters manual mode on input");
 
-  for (uint32_t ms = 16; ms <= 4900; ms += 16) {
+  // Regression: input arriving mid-frame (ahead of last_step_ms_ + STEP_MS) must
+  // never underflow the 5 s timeout and kick back to AI on the next render!
+  esphome::g_now = 25;
+  b.on_input(Breakout::Input::RIGHT);
+  esphome::g_now = 32;
+  c.clear();
+  b.render(c);
+  CHECK(b.is_manual(), "breakout stays manual when input timestamp is ahead of step_ms");
+
+  for (uint32_t ms = 48; ms <= 4900; ms += 16) {
     esphome::g_now = ms;
     c.clear();
     b.render(c);
@@ -364,12 +373,17 @@ void test_pong_dual_manual_timers() {
   p.render(c);
   CHECK(c.lit_count() > 10, "pong renders paddles, net, and ball");
 
+  // Regression: mid-frame input ahead of last_step_ms_ + STEP_MS.
+  esphome::g_now = 25;
   p.on_input(Pong::Input::P1_UP);
   p.on_input(Pong::Input::P2_DOWN);
-  CHECK(p.is_p1_manual() && p.is_p2_manual(), "both Pong paddles enter manual mode independently");
+  esphome::g_now = 32;
+  c.clear();
+  p.render(c);
+  CHECK(p.is_p1_manual() && p.is_p2_manual(), "both Pong paddles stay manual after mid-frame input");
 
   // Keep P1 alive at t=3s while P2 stays idle.
-  for (uint32_t ms = 16; ms <= 5200; ms += 16) {
+  for (uint32_t ms = 48; ms <= 5200; ms += 16) {
     esphome::g_now = ms;
     if (ms == 3008)
       p.on_input(Pong::Input::P1_DOWN);

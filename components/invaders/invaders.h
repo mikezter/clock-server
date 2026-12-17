@@ -47,7 +47,7 @@ class SpaceInvaders : public Component {
   static constexpr int MAX_SPARKS = 8;
   static constexpr uint32_t STEP_MS = 16;
   static constexpr uint32_t MANUAL_TIMEOUT_MS = 5000;
-  static constexpr uint32_t MOVE_HOLD_MS = 135;
+  static constexpr uint32_t MOVE_HOLD_MS = 180;
   static constexpr uint32_t FIRE_COOLDOWN_MS = 220;
 
   struct Bullet {

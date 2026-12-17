@@ -130,7 +130,7 @@ void Pong::on_input(Input action) {
 
 void Pong::update_paddle_(float &py, bool &manual, uint32_t last_in, int8_t &dir, uint32_t hold_until, float ai_err,
                           bool is_left, uint32_t now, float dt) {
-  if (manual && (now - last_in >= MANUAL_TIMEOUT_MS)) {
+  if (manual && static_cast<int32_t>(now - last_in) >= static_cast<int32_t>(MANUAL_TIMEOUT_MS)) {
     manual = false;
     dir = 0;
   }

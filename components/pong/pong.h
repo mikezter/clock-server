@@ -48,7 +48,7 @@ class Pong : public Component {
   static constexpr uint8_t WIN_SCORE = 5;
   static constexpr uint32_t STEP_MS = 16;
   static constexpr uint32_t MANUAL_TIMEOUT_MS = 5000;
-  static constexpr uint32_t MOVE_HOLD_MS = 135;
+  static constexpr uint32_t MOVE_HOLD_MS = 180;
   static constexpr float PADDLE_HALF = 1.9f;
 
   void new_match_();

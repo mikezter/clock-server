@@ -46,7 +46,7 @@ class Breakout : public Component {
   static constexpr int TRAIL_LEN = 4;
   static constexpr uint32_t STEP_MS = 16;
   static constexpr uint32_t MANUAL_TIMEOUT_MS = 5000;
-  static constexpr uint32_t MOVE_HOLD_MS = 135;
+  static constexpr uint32_t MOVE_HOLD_MS = 180;
   static constexpr uint32_t WIDE_DURATION_MS = 10000;
   static constexpr uint32_t SERVE_AUTO_MS = 1200;
 

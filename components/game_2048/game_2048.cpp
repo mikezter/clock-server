@@ -389,7 +389,7 @@ void Game2048::render(obegraensad_panel::Canvas &canvas) {
     this->last_ai_ms_ = now;
   this->last_render_ms_ = now;
 
-  if (this->manual_ && (now - this->last_input_ms_ >= MANUAL_TIMEOUT_MS)) {
+  if (this->manual_ && static_cast<int32_t>(now - this->last_input_ms_) >= static_cast<int32_t>(MANUAL_TIMEOUT_MS)) {
     this->manual_ = false;
     this->last_ai_ms_ = now;
   }

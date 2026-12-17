@@ -191,7 +191,7 @@ void Breakout::on_input(Input action) {
 }
 
 void Breakout::step_(uint32_t now) {
-  if (this->manual_ && (now - this->last_input_ms_ >= MANUAL_TIMEOUT_MS)) {
+  if (this->manual_ && static_cast<int32_t>(now - this->last_input_ms_) >= static_cast<int32_t>(MANUAL_TIMEOUT_MS)) {
     this->manual_ = false;
     this->move_dir_ = 0;
   }
