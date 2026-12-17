@@ -96,5 +96,42 @@ static inline void pack_frame_words(const uint16_t *frame, uint32_t *words) {
   }
 }
 
+// Precompute permutation directly in ESP8266 HSPI FIFO order:
+// hspi_perm[i * 32 + bit] = source pixel (row * 16 + col) for words[i], bit `bit`.
+// Produces bit-identical output to rows_to_frame() + pack_frame_words() in one pass.
+static inline void build_hspi_perm(int quarter_turns, uint8_t *hspi_perm) {
+  uint8_t perm[256];
+  build_perm(quarter_turns, perm);
+  for (int i = 0; i < 8; i++) {
+    for (int bit = 0; bit < 16; bit++) {
+      hspi_perm[i * 32 + bit] = perm[(2 * i) + 16 * bit];
+      hspi_perm[i * 32 + 16 + bit] = perm[(2 * i + 1) + 16 * bit];
+    }
+  }
+}
+
+// Single-pass conversion from one logical bit plane (16 rows, MSB = leftmost)
+// directly into 8 little-endian 32-bit HSPI FIFO words, with an all-zero fast path.
+static inline void rows_to_hspi_words(const uint8_t *hspi_perm, const uint16_t *rows, uint32_t *words) {
+  uint16_t any = 0;
+  for (int r = 0; r < 16; r++)
+    any |= rows[r];
+  if (any == 0) {
+    for (int i = 0; i < 8; i++)
+      words[i] = 0u;
+    return;
+  }
+  const uint8_t *p = hspi_perm;
+  for (int i = 0; i < 8; i++) {
+    uint32_t value = 0;
+    for (int bit = 0; bit < 32; bit++) {
+      uint8_t src = *p++;
+      if (rows[src >> 4] & static_cast<uint16_t>(0x8000u >> (src & 15)))
+        value |= (1u << bit);
+    }
+    words[i] = value;
+  }
+}
+
 }  // namespace obegraensad_panel
 }  // namespace esphome

@@ -20,16 +20,18 @@ CONF_BCM_PLANES = "bcm_planes"
 CONF_BCM_LSB_US = "bcm_lsb_us"
 
 # Safe, hardware-validated BCM presets: (planes, lsb_us, recommended_update_ms).
-# Dead time per plane is 68 us (30 us settle + 38 us 8 MHz HSPI shift); minimum
-# safe LSB ON-time is 10 us.
+# Dead time per plane is 68 us (30 us settle + 38 us 8 MHz HSPI shift); planes
+# with 2..9 us ON-time use inline cycle-counted roll-up inside LATCH_AND_SHOW,
+# allowing custom bcm_lsb_us down to 4 us (2x dimming headroom above 2 us floor).
 BCM_PRESETS = {
-    "4bit_30fps": (4, 320, 33),   # 16 levels,  ~197 Hz BCM, 32.0x full-plane dimming
-    "6bit_60fps": (6, 72, 16),    # 64 levels,  ~202 Hz BCM,  7.2x full-plane dimming
-    "7bit_60fps": (7, 36, 16),    # 128 levels, ~198 Hz BCM,  3.6x + LSB plane-drop to ~3%
-    "8bit_60fps": (8, 20, 16),    # 256 levels, ~177 Hz BCM,  2.0x + LSB plane-drop to ~3%
+    "4bit_30fps": (4, 320, 33),   # 16 levels,  ~197 Hz BCM, full-plane to 3.0%
+    "6bit_60fps": (6, 72, 16),    # 64 levels,  ~202 Hz BCM, full-plane to 3.0%
+    "7bit_60fps": (7, 36, 16),    # 128 levels, ~198 Hz BCM, full-plane to 5.6% (6-bit @ 3%)
+    "8bit_60fps": (8, 20, 16),    # 256 levels, ~177 Hz BCM, full-plane to 10% (6-bit @ 3%)
 }
 BCM_DEAD_US = 68
-BCM_MIN_ON_US = 10
+BCM_MIN_LSB_US = 4
+BCM_MIN_TIMER_ON_US = 10
 BCM_MIN_HZ = 120.0
 BCM_MIN_FPS_RATIO = 2.5
 BCM_MAX_NMI_HZ = 9000.0
@@ -82,9 +84,9 @@ def _validate_bcm(config):
     planes = config.get(CONF_BCM_PLANES, preset_planes)
     lsb_us = config.get(CONF_BCM_LSB_US, preset_lsb_us)
 
-    if lsb_us < BCM_MIN_ON_US:
+    if lsb_us < BCM_MIN_LSB_US:
         raise cv.Invalid(
-            f"bcm_lsb_us ({lsb_us} us) must be >= {BCM_MIN_ON_US} us (Timer1 NMI floor)"
+            f"bcm_lsb_us ({lsb_us} us) must be >= {BCM_MIN_LSB_US} us (inline roll-up floor)"
         )
 
     period_us = ((1 << planes) - 1) * lsb_us + planes * BCM_DEAD_US
@@ -95,7 +97,12 @@ def _validate_bcm(config):
             f"{BCM_MIN_HZ:.0f} Hz flicker floor"
         )
 
-    nmi_hz = planes * 3 * bcm_hz
+    # Planes with peak ON-time < 10 us run inline inside LATCH_AND_SHOW (2 NMIs instead of 3).
+    nmis_per_cycle = sum(
+        2 if (lsb_us << (planes - 1 - p)) < BCM_MIN_TIMER_ON_US else 3
+        for p in range(planes)
+    )
+    nmi_hz = nmis_per_cycle * bcm_hz
     if nmi_hz > BCM_MAX_NMI_HZ:
         raise cv.Invalid(
             f"BCM NMI rate {nmi_hz:.0f} IRQs/s ({planes} planes @ {bcm_hz:.1f} Hz) exceeds "
@@ -150,7 +157,7 @@ CONFIG_SCHEMA = cv.All(
                 *BCM_PRESETS.keys(), lower=True
             ),
             cv.Optional(CONF_BCM_PLANES): cv.int_range(min=1, max=8),
-            cv.Optional(CONF_BCM_LSB_US): cv.int_range(min=10, max=2000),
+            cv.Optional(CONF_BCM_LSB_US): cv.int_range(min=BCM_MIN_LSB_US, max=2000),
         }
     ).extend(cv.polling_component_schema("200ms")),
     cv.has_at_most_one_key(CONF_PAGES, CONF_LAMBDA),

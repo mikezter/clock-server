@@ -15,13 +15,13 @@ namespace obegraensad_panel {
 static const char *const TAG = "obegraensad_panel";
 
 // BCM timing constants (LSB ON-time is configured per preset via set_bcm_lsb_us()).
-static constexpr uint32_t BCM_SETTLE_US = 30u;   // 0 mA settle after EN goes HIGH (>= 21 us needed for rail)
-static constexpr uint32_t BCM_SHIFT_US = 38u;    // 8 MHz HSPI (32 us wire + margin)
-static constexpr uint32_t BCM_MIN_ON_US = 10u;   // >= 50 Timer1 ticks (safe above ISR latency)
-static constexpr uint32_t BCM_IDLE_US = 1000u;   // idle poll while panel is off
-static constexpr uint32_t BCM_TICKS_PER_US = 5u; // TIM_DIV16 = 80 MHz / 16 = 5 MHz
-static constexpr uint32_t BCM_LATCH_CYCLES = 80u; // ~1 us at 80 MHz CPU
-static constexpr float BCM_MIN_GLOBAL_DUTY = 0.03f;  // ~3% night-mode floor across all presets
+static constexpr uint32_t BCM_SETTLE_US = 30u;        // 0 mA settle after EN goes HIGH (>= 21 us needed for rail)
+static constexpr uint32_t BCM_SHIFT_US = 38u;         // 8 MHz HSPI (32 us wire + margin)
+static constexpr uint32_t BCM_MIN_TIMER_ON_US = 10u;  // >= 50 Timer1 ticks (timer-armed path)
+static constexpr uint32_t BCM_MIN_ON_US = 2u;         // >= 2 us (inline cycle-counted LSB roll-up)
+static constexpr uint32_t BCM_IDLE_US = 1000u;        // idle poll while panel is off
+static constexpr uint32_t BCM_TICKS_PER_US = 5u;      // TIM_DIV16 = 80 MHz / 16 = 5 MHz (APB clock stays 80 MHz at 160 MHz CPU)
+static constexpr float BCM_MIN_GLOBAL_DUTY = 0.03f;   // ~3% night-mode floor across all presets
 
 #ifdef USE_ESP8266
 static ObegraensadPanel *g_bcm_instance = nullptr;
@@ -80,6 +80,8 @@ void ObegraensadPanel::setup_hspi_() {
 
 void ObegraensadPanel::setup_bcm_() {
 #ifdef USE_ESP8266
+  uint32_t mhz = ESP.getCpuFreqMHz();
+  this->cpu_mhz_ = mhz > 0u ? mhz : 80u;
   this->latch_mask_ = 1u << static_cast<uint8_t>(this->latch_pin_->get_pin());
   this->oe_mask_ = 1u << static_cast<uint8_t>(this->oe_pin_);
   pinMode(this->oe_pin_, OUTPUT);
@@ -132,7 +134,11 @@ void ObegraensadPanel::setup() {
     this->data_ = this->data_pin_->to_isr();
     this->clock_.digital_write(false);
   }
-  build_perm(quarter_turns(this->panel_rotation_), this->bitmap_perm_);
+  if (this->use_spi_) {
+    build_hspi_perm(quarter_turns(this->panel_rotation_), this->bitmap_perm_);
+  } else {
+    build_perm(quarter_turns(this->panel_rotation_), this->bitmap_perm_);
+  }
   if (this->use_bcm_) {
     this->setup_bcm_();
   }
@@ -197,9 +203,10 @@ void ObegraensadPanel::apply_brightness_() {
       return;
     }
     // Natural quadratic gamma curve down to BCM_MIN_GLOBAL_DUTY (~3%).
-    // Planes whose scaled ON-time drops below BCM_MIN_ON_US (10 us) are
-    // gracefully skipped (on_us = 0) and their slot time is folded into
-    // plane 0's blank settle so BCM refresh stays constant (~200 Hz) while
+    // Planes with 2..9 us ON-time run inline via cycle counter inside
+    // LATCH_AND_SHOW (exact timing, saving 1 NMI); planes below BCM_MIN_ON_US
+    // (2 us) are gracefully skipped (on_us = 0) and their slot time is folded
+    // into plane 0's blank settle so BCM refresh stays constant (~200 Hz) while
     // all active MSB planes keep exact binary ratios.
     const uint32_t msb_slot = this->bcm_lsb_us_ << (Canvas::PLANES - 1);
     const float msb_min_duty = static_cast<float>(BCM_MIN_ON_US) / static_cast<float>(msb_slot);
@@ -256,22 +263,34 @@ void ObegraensadPanel::update() {
   this->shown_ = this->screen_;
 
   if (this->use_bcm_) {
-    // Stage all bit planes into the back buffer. Clearing swap_pending before
-    // reading bcm_front_ guarantees the Timer1 NMI ISR cannot flip buffers
-    // mid-update (even though NMI is not masked by noInterrupts()).
+    // Stage active bit planes directly into the HSPI back buffer. Clearing
+    // swap_pending before reading bcm_front_ guarantees the Timer1 NMI ISR
+    // cannot flip buffers mid-update (even though NMI is not masked by
+    // noInterrupts()).
     this->bcm_swap_pending_ = false;
     __sync_synchronize();
     const uint8_t back = this->bcm_front_ ^ 1u;
     for (int p = 0; p < Canvas::PLANES; p++) {
-      rows_to_frame(this->bitmap_perm_, this->screen_.plane[p], this->frame_);
-      pack_frame_words(this->frame_, this->bcm_buf_[back].words[p]);
+      uint32_t *dst = this->bcm_buf_[back].words[p];
+      if (this->bcm_on_us_[p] == 0u) {
+        memset(dst, 0, sizeof(this->bcm_buf_[back].words[p]));
+        continue;
+      }
+      if (p > 0 && this->bcm_on_us_[0] > 0u &&
+          memcmp(this->screen_.plane[p], this->screen_.plane[0], sizeof(this->screen_.plane[0])) == 0) {
+        memcpy(dst, this->bcm_buf_[back].words[0], sizeof(this->bcm_buf_[back].words[0]));
+        continue;
+      }
+      rows_to_hspi_words(this->bitmap_perm_, this->screen_.plane[p], dst);
     }
     __sync_synchronize();
     this->bcm_swap_pending_ = true;
     return;
   }
 
-  rows_to_frame(this->bitmap_perm_, this->screen_.plane[0], this->frame_);
+  if (!this->use_spi_) {
+    rows_to_frame(this->bitmap_perm_, this->screen_.plane[0], this->frame_);
+  }
   this->write_frame_();
 }
 
@@ -282,30 +301,37 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_trampoline_() {
 #endif
 }
 
+void ObegraensadPanel::bcm_advance_plane_() {
+#ifdef USE_ESP8266
+  uint8_t next = this->bcm_plane_;
+  do {
+    next++;
+    if (next >= Canvas::PLANES) {
+      next = 0;
+      if (this->bcm_swap_pending_) {
+        this->bcm_front_ ^= 1u;
+        this->bcm_swap_pending_ = false;
+      }
+    }
+  } while (next != 0 && this->bcm_on_us_[next] == 0);
+  this->bcm_plane_ = next;
+  if (this->bcm_off_) {
+    this->bcm_state_ = BcmState::BLANK_SETTLE;
+    T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
+    return;
+  }
+  this->bcm_state_ = BcmState::SHIFT_START;
+  T1L = static_cast<uint32_t>(this->bcm_settle_us_[next]) * BCM_TICKS_PER_US;
+#endif
+}
+
 void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
 #ifdef USE_ESP8266
   switch (this->bcm_state_) {
     case BcmState::BLANK_SETTLE: {
       // End of previous plane's ON window: blank LEDs immediately (0 mA rail).
       GPOS = this->oe_mask_;
-      uint8_t next = this->bcm_plane_;
-      do {
-        next++;
-        if (next >= Canvas::PLANES) {
-          next = 0;
-          if (this->bcm_swap_pending_) {
-            this->bcm_front_ ^= 1u;
-            this->bcm_swap_pending_ = false;
-          }
-        }
-      } while (next != 0 && this->bcm_on_us_[next] == 0);
-      this->bcm_plane_ = next;
-      if (this->bcm_off_) {
-        T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
-        return;
-      }
-      this->bcm_state_ = BcmState::SHIFT_START;
-      T1L = static_cast<uint32_t>(this->bcm_settle_us_[next]) * BCM_TICKS_PER_US;
+      this->bcm_advance_plane_();
       return;
     }
 
@@ -333,19 +359,33 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
       }
       GPOS = this->latch_mask_;
       uint32_t t0 = ESP.getCycleCount();
-      while ((ESP.getCycleCount() - t0) < BCM_LATCH_CYCLES) {
+      const uint32_t latch_cycles = this->cpu_mhz_;
+      while ((ESP.getCycleCount() - t0) < latch_cycles) {
       }
       GPOC = this->latch_mask_;
 
       const uint16_t on_us = this->bcm_on_us_[this->bcm_plane_];
-      this->bcm_state_ = BcmState::BLANK_SETTLE;
-      if (!this->bcm_off_ && on_us > 0) {
+      if (!this->bcm_off_ && on_us >= BCM_MIN_TIMER_ON_US) {
+        this->bcm_state_ = BcmState::BLANK_SETTLE;
         GPOC = this->oe_mask_;  // LEDs ON
         T1L = static_cast<uint32_t>(on_us) * BCM_TICKS_PER_US;
-      } else {
-        GPOS = this->oe_mask_;
-        T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
+        return;
       }
+      if (!this->bcm_off_ && on_us > 0u) {
+        // Sub-10 us inline cycle-counted LSB roll-up (Batsocks trick):
+        // exact ON-time without Timer1 NMI latency jitter, saving 1 NMI.
+        const uint32_t on_cycles = static_cast<uint32_t>(on_us) * this->cpu_mhz_;
+        uint32_t t_on = ESP.getCycleCount();
+        GPOC = this->oe_mask_;  // LEDs ON
+        while ((ESP.getCycleCount() - t_on) < on_cycles) {
+        }
+        GPOS = this->oe_mask_;  // LEDs OFF (0 mA rail)
+        this->bcm_advance_plane_();
+        return;
+      }
+      this->bcm_state_ = BcmState::BLANK_SETTLE;
+      GPOS = this->oe_mask_;
+      T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
       return;
     }
   }
@@ -385,7 +425,7 @@ void HOT ObegraensadPanel::write_frame_hspi_() {
   while (SPI1CMD & SPIBUSY) {
   }
   uint32_t words[8];
-  pack_frame_words(this->frame_, words);
+  rows_to_hspi_words(this->bitmap_perm_, this->screen_.plane[0], words);
   volatile uint32_t *fifo = &SPI1W0;
   for (int i = 0; i < 8; i++)
     fifo[i] = words[i];

@@ -96,3 +96,9 @@ Inside the `IRAM_ATTR` handler, re-arming is a single register write (`T1L = tic
 ## Animations
 
 Several firmware animations (matrix rain, snake, life, cube, and lava) use BCM grey levels for trails, shading, and anti-aliasing. All animations are timed by `millis()` or their own `PollingComponent::update_interval`, so switching `bcm_preset` and `display_update_interval` works transparently across both firmware and `sim/`.
+
+---
+
+## Further Reading & Ideas
+
+For a deep-dive comparison against external shift-register BCM/PWM implementations (Spritesmods, Batsocks, Blinkenbox, `ph1p`, `VIPnytt`, MIBAM, HUB75), FREKVENS/multi-panel portability, live video streaming, and the optimization roadmap (including inline sub-10 µs LSB roll-up and direct HSPI packing), see [BCM_IDEAS_AND_GUIDE.md](BCM_IDEAS_AND_GUIDE.md).

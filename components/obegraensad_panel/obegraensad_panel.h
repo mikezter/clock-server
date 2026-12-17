@@ -87,6 +87,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void apply_brightness_();
   static void bcm_isr_trampoline_();
   void bcm_isr_();
+  inline void bcm_advance_plane_() __attribute__((always_inline));
 
   struct BcmBuffer {
     uint32_t words[Canvas::PLANES][8]{};
@@ -113,6 +114,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   bool use_bcm_{false};
   int8_t oe_pin_{-1};
   uint32_t bcm_lsb_us_{36u};
+  uint32_t cpu_mhz_{80u};
   uint32_t latch_mask_{0};
   uint32_t oe_mask_{0};
   uint32_t timing_start_ms_{0};
