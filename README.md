@@ -21,7 +21,8 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
 | `components/snake/` | Playable & self-playing Snake (reverts to AI after 5 s idle): 2-step turn queue in manual play, 70% tail fade, default `smooth` mode (sub-pixel BCM glide + breathing food) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
 | `components/tetris/` | Playable & self-playing Tetris (reverts to AI after 5 s idle): bright active block over light-gray brick wall, settling fade + optional lock-bleed diffusion, optional landing shadow, selectable Game Boy vs NES line clear |
-| `components/game_input/` | Non-blocking lwIP UDP controller receiver (port 4210, `obegraensad-clock.yaml` only) routing Bluetooth DS4 input to Tetris, Snake, and game selection |
+| `components/game_input/` | Non-blocking lwIP UDP controller receiver (port 4210, `obegraensad-clock.yaml` only) routing Bluetooth DS4 input to all 7 playable games and game selection |
+| `components/{breakout,pong,cave_flyer,invaders,game_2048}/` | Five additional playable & self-playing 10-bit BCM games (images 18–22): Breakout, Pong (1P vs AI or 2P on one DS4), Cave Flyer, Space Invaders, and 2048; each reverts to AI after 5 s idle |
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
 | `components/maze/` | A maze carves itself, gets flooded by a BCM light-wave from the entrance and solved from start to finish; unified lit-wall style with YAML options `mode: 8x8` (default, 1 px corridors with Top+Right outer walls) | `7x7` (`wide_7x7: none|centered|random`) | `5x5` (2 px corridors) and `flood_all: true` (default) / `false` |
 | `components/cube/` | Rotating wireframe cube with hidden edges removed |
@@ -47,6 +48,8 @@ Image ids, as returned by the Worker's `GET /state`:
 | 12 | Free drawing from the pixel editor | Worker (Durable Object) |
 | 13–15 | Game of Life, maze, cube | firmware (`components/life/`, `maze/`, `cube/`) |
 | 16 | Current weather ("Weather now" on the control page, drawn by the Worker from Open-Meteo) | Worker (Durable Object) |
+| 17 | Lava (organic morphing metaballs) | firmware (`components/lava/`) |
+| 18–22 | Breakout, Pong (1P/2P), Cave Flyer, Space Invaders, 2048 (playable via BT DS4, 5 s AI takeover) | firmware (`components/breakout/`, `pong/`, `cave_flyer/`, `invaders/`, `game_2048/`) |
 | 17 | Lava | firmware (`components/lava/`) |
 
 Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; images 12 and 16 are refetched when their revision changes.
@@ -156,13 +159,18 @@ systemctl --user reload panel-climate        # show now
 
 Note: a meter that is connected to the SwitchBot app stops advertising meanwhile.
 
-## Playable Tetris & Snake (Bluetooth DualShock 4)
+## Playable Games (Bluetooth DualShock 4)
 
 `gamepad/` is `panel-gamepad`, a pure-Go Linux `evdev` service that auto-detects a paired Sony DualShock 4 (`054c:05c4`/`054c:09cc`) and sends 6-byte UDP packets straight to `obegraensad-clock.local:4210` (`components/game_input/`). Any controller input immediately switches the active game into manual play; after 5 seconds without input, the AI seamlessly resumes from the current board state.
 
-- **Global:** `L1` = Tetris, `R1` = Snake (instant local switch + async Worker `POST /set` with `ttl: 0`), `PS` = Back to Clock.
-- **Tetris:** D-pad / Left Stick = move (DAS/ARR) & soft drop, `Cross` = rotate CW, `Triangle` = rotate CCW (with wall kicks), `Square` / `Up` = hard drop, `Options` = restart.
-- **Snake:** D-pad / Left Stick = steer (2-step turn queue, 180° reversals ignored), `Options` = restart.
+- **Global:** `L1` = Tetris, `R1` = Snake, `L2` = previous game, `R2` / `Share` = next game (cycles all 7 playable games with instant UDP + async Worker `POST /set` `ttl: 0`), `PS` = Back to Clock.
+- **Tetris (9):** D-pad / Left Stick = move (DAS/ARR) & soft drop, `Cross` = rotate CW, `Triangle` = rotate CCW (with wall kicks), `Square` / `Up` = hard drop, `Options` = restart.
+- **Snake (10):** D-pad / Left Stick = steer (2-step turn queue, 180° reversals ignored), `Options` = restart.
+- **Breakout (18):** D-pad / Left Stick L/R = slide paddle, `Cross` / `Up` = launch ball, `Options` = restart.
+- **Pong (19):** D-pad / Left Stick U/D = Player 1 (left paddle), **Right Stick U/D = Player 2** (right paddle, independent 5 s AI timer for instant 1P or 2P on one DS4), `Cross` = quick serve, `Options` = restart.
+- **Cave Flyer (20):** `Cross` / `Up` = flap, `Options` = restart.
+- **Space Invaders (21):** D-pad / Left Stick L/R = move ship, `Cross` / `Up` = fire laser, `Options` = restart.
+- **2048 (22):** D-pad / Left Stick = slide tiles, `Options` = restart.
 
 ```bash
 cd gamepad && go test ./... && go build -o panel-gamepad .

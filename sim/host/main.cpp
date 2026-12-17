@@ -39,11 +39,16 @@
 #include "esphome/components/obegraensad_panel/canvas.h"
 #include "esphome/components/obegraensad_panel/transition.h"
 #include "esphome/components/time/real_time_clock.h"
+#include "breakout/breakout.h"
+#include "cave_flyer/cave_flyer.h"
 #include "cube/cube.h"
+#include "game_2048/game_2048.h"
+#include "invaders/invaders.h"
 #include "lava/lava.h"
 #include "life/life.h"
 #include "matrix_rain/matrix_rain.h"
 #include "maze/maze.h"
+#include "pong/pong.h"
 #include "snake/snake.h"
 #include "tetris/tetris.h"
 
@@ -86,6 +91,11 @@ esphome::life::Life g_life;
 esphome::maze::Maze g_maze;
 esphome::cube::Cube g_cube;
 esphome::lava::Lava g_lava;
+esphome::breakout::Breakout g_breakout;
+esphome::pong::Pong g_pong;
+esphome::cave_flyer::CaveFlyer g_cave_flyer;
+esphome::invaders::SpaceInvaders g_invaders;
+esphome::game_2048::Game2048 g_game_2048;
 
 // Intervals as in obegraensad-clock.yaml; override with --interval NAME=MS.
 std::vector<Anim> g_anims = {
@@ -96,6 +106,11 @@ std::vector<Anim> g_anims = {
     {"maze", false, &g_maze, &g_maze, [](Canvas &c) { g_maze.render(c); }, 60, 0},
     {"cube", false, &g_cube, nullptr, [](Canvas &c) { g_cube.render(c); }, 0, 0},
     {"lava", false, &g_lava, nullptr, [](Canvas &c) { g_lava.render(c); }, 0, 0},
+    {"breakout", false, &g_breakout, nullptr, [](Canvas &c) { g_breakout.render(c); }, 0, 0},
+    {"pong", false, &g_pong, nullptr, [](Canvas &c) { g_pong.render(c); }, 0, 0},
+    {"cave_flyer", false, &g_cave_flyer, nullptr, [](Canvas &c) { g_cave_flyer.render(c); }, 0, 0},
+    {"invaders", false, &g_invaders, nullptr, [](Canvas &c) { g_invaders.render(c); }, 0, 0},
+    {"game_2048", false, &g_game_2048, nullptr, [](Canvas &c) { g_game_2048.render(c); }, 0, 0},
 };
 
 struct Scene {

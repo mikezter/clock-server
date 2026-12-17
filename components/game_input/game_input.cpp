@@ -21,6 +21,16 @@ void GameInput::exit_manual() {
     this->tetris_->exit_manual();
   if (this->snake_ != nullptr)
     this->snake_->exit_manual();
+  if (this->breakout_ != nullptr)
+    this->breakout_->exit_manual();
+  if (this->pong_ != nullptr)
+    this->pong_->exit_manual();
+  if (this->cave_flyer_ != nullptr)
+    this->cave_flyer_->exit_manual();
+  if (this->invaders_ != nullptr)
+    this->invaders_->exit_manual();
+  if (this->game_2048_ != nullptr)
+    this->game_2048_->exit_manual();
   if (this->worker_ != nullptr)
     this->worker_->set_hold_active(false);
 }
@@ -77,32 +87,73 @@ bool GameInput::is_duplicate_(uint16_t seq, uint32_t now) {
   return false;
 }
 
+void GameInput::select_game_(int img_id) {
+  this->exit_manual();
+  this->worker_->show_local(img_id);
+  switch (img_id) {
+    case TETRIS_IMAGE_ID:
+      if (this->tetris_ != nullptr)
+        this->tetris_->on_input(tetris::Tetris::Input::KEEPALIVE);
+      break;
+    case SNAKE_IMAGE_ID:
+      if (this->snake_ != nullptr)
+        this->snake_->on_input(snake::SnakeGame::Input::KEEPALIVE);
+      break;
+    case BREAKOUT_IMAGE_ID:
+      if (this->breakout_ != nullptr)
+        this->breakout_->on_input(breakout::Breakout::Input::KEEPALIVE);
+      break;
+    case PONG_IMAGE_ID:
+      if (this->pong_ != nullptr)
+        this->pong_->on_input(pong::Pong::Input::KEEPALIVE);
+      break;
+    case CAVE_FLYER_IMAGE_ID:
+      if (this->cave_flyer_ != nullptr)
+        this->cave_flyer_->on_input(cave_flyer::CaveFlyer::Input::KEEPALIVE);
+      break;
+    case INVADERS_IMAGE_ID:
+      if (this->invaders_ != nullptr)
+        this->invaders_->on_input(invaders::SpaceInvaders::Input::KEEPALIVE);
+      break;
+    case GAME_2048_IMAGE_ID:
+      if (this->game_2048_ != nullptr)
+        this->game_2048_->on_input(game_2048::Game2048::Input::KEEPALIVE);
+      break;
+    default:
+      break;
+  }
+}
+
 void GameInput::dispatch_(Action action) {
   if (this->worker_ == nullptr)
     return;
 
   switch (action) {
     case Action::SELECT_TETRIS:
-      if (this->snake_ != nullptr)
-        this->snake_->exit_manual();
-      this->worker_->show_local(TETRIS_IMAGE_ID);
-      if (this->tetris_ != nullptr)
-        this->tetris_->on_input(tetris::Tetris::Input::KEEPALIVE);
+      this->select_game_(TETRIS_IMAGE_ID);
       return;
-
     case Action::SELECT_SNAKE:
-      if (this->tetris_ != nullptr)
-        this->tetris_->exit_manual();
-      this->worker_->show_local(SNAKE_IMAGE_ID);
-      if (this->snake_ != nullptr)
-        this->snake_->on_input(snake::SnakeGame::Input::KEEPALIVE);
+      this->select_game_(SNAKE_IMAGE_ID);
       return;
-
+    case Action::SELECT_BREAKOUT:
+      this->select_game_(BREAKOUT_IMAGE_ID);
+      return;
+    case Action::SELECT_PONG:
+      this->select_game_(PONG_IMAGE_ID);
+      return;
+    case Action::SELECT_CAVE_FLYER:
+      this->select_game_(CAVE_FLYER_IMAGE_ID);
+      return;
+    case Action::SELECT_INVADERS:
+      this->select_game_(INVADERS_IMAGE_ID);
+      return;
+    case Action::SELECT_2048:
+      this->select_game_(GAME_2048_IMAGE_ID);
+      return;
     case Action::SELECT_CLOCK:
       this->exit_manual();
       this->worker_->dismiss();
       return;
-
     default:
       break;
   }
@@ -110,60 +161,207 @@ void GameInput::dispatch_(Action action) {
   if (!this->worker_->showing())
     return;
 
-  const int img = this->worker_->image();
-  if (img == TETRIS_IMAGE_ID && this->tetris_ != nullptr) {
-    switch (action) {
-      case Action::LEFT:
-        this->tetris_->on_input(tetris::Tetris::Input::LEFT);
-        break;
-      case Action::RIGHT:
-        this->tetris_->on_input(tetris::Tetris::Input::RIGHT);
-        break;
-      case Action::DOWN:
-        this->tetris_->on_input(tetris::Tetris::Input::DOWN);
-        break;
-      case Action::UP:
-      case Action::HARD_DROP:
-        this->tetris_->on_input(tetris::Tetris::Input::HARD_DROP);
-        break;
-      case Action::ROTATE_CW:
-        this->tetris_->on_input(tetris::Tetris::Input::ROTATE_CW);
-        break;
-      case Action::ROTATE_CCW:
-        this->tetris_->on_input(tetris::Tetris::Input::ROTATE_CCW);
-        break;
-      case Action::RESTART:
-        this->tetris_->on_input(tetris::Tetris::Input::RESTART);
-        break;
-      case Action::KEEPALIVE:
-        this->tetris_->on_input(tetris::Tetris::Input::KEEPALIVE);
-        break;
-      default:
-        break;
-    }
-  } else if (img == SNAKE_IMAGE_ID && this->snake_ != nullptr) {
-    switch (action) {
-      case Action::UP:
-        this->snake_->on_input(snake::SnakeGame::Input::UP);
-        break;
-      case Action::RIGHT:
-        this->snake_->on_input(snake::SnakeGame::Input::RIGHT);
-        break;
-      case Action::DOWN:
-        this->snake_->on_input(snake::SnakeGame::Input::DOWN);
-        break;
-      case Action::LEFT:
-        this->snake_->on_input(snake::SnakeGame::Input::LEFT);
-        break;
-      case Action::RESTART:
-        this->snake_->on_input(snake::SnakeGame::Input::RESTART);
-        break;
-      case Action::KEEPALIVE:
-        this->snake_->on_input(snake::SnakeGame::Input::KEEPALIVE);
-        break;
-      default:
-        break;
-    }
+  switch (this->worker_->image()) {
+    case TETRIS_IMAGE_ID:
+      if (this->tetris_ == nullptr)
+        return;
+      switch (action) {
+        case Action::LEFT:
+          this->tetris_->on_input(tetris::Tetris::Input::LEFT);
+          break;
+        case Action::RIGHT:
+          this->tetris_->on_input(tetris::Tetris::Input::RIGHT);
+          break;
+        case Action::DOWN:
+          this->tetris_->on_input(tetris::Tetris::Input::DOWN);
+          break;
+        case Action::UP:
+        case Action::HARD_DROP:
+          this->tetris_->on_input(tetris::Tetris::Input::HARD_DROP);
+          break;
+        case Action::ROTATE_CW:
+          this->tetris_->on_input(tetris::Tetris::Input::ROTATE_CW);
+          break;
+        case Action::ROTATE_CCW:
+          this->tetris_->on_input(tetris::Tetris::Input::ROTATE_CCW);
+          break;
+        case Action::RESTART:
+          this->tetris_->on_input(tetris::Tetris::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+        case Action::UP_HOLD:
+          this->tetris_->on_input(tetris::Tetris::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    case SNAKE_IMAGE_ID:
+      if (this->snake_ == nullptr)
+        return;
+      switch (action) {
+        case Action::UP:
+          this->snake_->on_input(snake::SnakeGame::Input::UP);
+          break;
+        case Action::RIGHT:
+          this->snake_->on_input(snake::SnakeGame::Input::RIGHT);
+          break;
+        case Action::DOWN:
+          this->snake_->on_input(snake::SnakeGame::Input::DOWN);
+          break;
+        case Action::LEFT:
+          this->snake_->on_input(snake::SnakeGame::Input::LEFT);
+          break;
+        case Action::RESTART:
+          this->snake_->on_input(snake::SnakeGame::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+        case Action::UP_HOLD:
+          this->snake_->on_input(snake::SnakeGame::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    case BREAKOUT_IMAGE_ID:
+      if (this->breakout_ == nullptr)
+        return;
+      switch (action) {
+        case Action::LEFT:
+          this->breakout_->on_input(breakout::Breakout::Input::LEFT);
+          break;
+        case Action::RIGHT:
+          this->breakout_->on_input(breakout::Breakout::Input::RIGHT);
+          break;
+        case Action::ROTATE_CW:
+        case Action::UP:
+        case Action::HARD_DROP:
+          this->breakout_->on_input(breakout::Breakout::Input::ACTION);
+          break;
+        case Action::RESTART:
+          this->breakout_->on_input(breakout::Breakout::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+        case Action::UP_HOLD:
+          this->breakout_->on_input(breakout::Breakout::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    case PONG_IMAGE_ID:
+      if (this->pong_ == nullptr)
+        return;
+      switch (action) {
+        case Action::UP:
+        case Action::UP_HOLD:
+          this->pong_->on_input(pong::Pong::Input::P1_UP);
+          break;
+        case Action::DOWN:
+          this->pong_->on_input(pong::Pong::Input::P1_DOWN);
+          break;
+        case Action::P2_UP:
+          this->pong_->on_input(pong::Pong::Input::P2_UP);
+          break;
+        case Action::P2_DOWN:
+          this->pong_->on_input(pong::Pong::Input::P2_DOWN);
+          break;
+        case Action::ROTATE_CW:
+        case Action::HARD_DROP:
+          this->pong_->on_input(pong::Pong::Input::ACTION);
+          break;
+        case Action::RESTART:
+          this->pong_->on_input(pong::Pong::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+          this->pong_->on_input(pong::Pong::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    case CAVE_FLYER_IMAGE_ID:
+      if (this->cave_flyer_ == nullptr)
+        return;
+      switch (action) {
+        case Action::UP:
+        case Action::ROTATE_CW:
+        case Action::HARD_DROP:
+          this->cave_flyer_->on_input(cave_flyer::CaveFlyer::Input::FLAP);
+          break;
+        case Action::RESTART:
+          this->cave_flyer_->on_input(cave_flyer::CaveFlyer::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+        case Action::UP_HOLD:
+          this->cave_flyer_->on_input(cave_flyer::CaveFlyer::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    case INVADERS_IMAGE_ID:
+      if (this->invaders_ == nullptr)
+        return;
+      switch (action) {
+        case Action::LEFT:
+          this->invaders_->on_input(invaders::SpaceInvaders::Input::LEFT);
+          break;
+        case Action::RIGHT:
+          this->invaders_->on_input(invaders::SpaceInvaders::Input::RIGHT);
+          break;
+        case Action::UP:
+        case Action::ROTATE_CW:
+        case Action::HARD_DROP:
+          this->invaders_->on_input(invaders::SpaceInvaders::Input::FIRE);
+          break;
+        case Action::RESTART:
+          this->invaders_->on_input(invaders::SpaceInvaders::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+        case Action::UP_HOLD:
+          this->invaders_->on_input(invaders::SpaceInvaders::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    case GAME_2048_IMAGE_ID:
+      if (this->game_2048_ == nullptr)
+        return;
+      switch (action) {
+        case Action::UP:
+          this->game_2048_->on_input(game_2048::Game2048::Input::UP);
+          break;
+        case Action::RIGHT:
+          this->game_2048_->on_input(game_2048::Game2048::Input::RIGHT);
+          break;
+        case Action::DOWN:
+          this->game_2048_->on_input(game_2048::Game2048::Input::DOWN);
+          break;
+        case Action::LEFT:
+          this->game_2048_->on_input(game_2048::Game2048::Input::LEFT);
+          break;
+        case Action::RESTART:
+          this->game_2048_->on_input(game_2048::Game2048::Input::RESTART);
+          break;
+        case Action::KEEPALIVE:
+        case Action::UP_HOLD:
+          this->game_2048_->on_input(game_2048::Game2048::Input::KEEPALIVE);
+          break;
+        default:
+          break;
+      }
+      break;
+
+    default:
+      break;
   }
 }
 
@@ -185,7 +383,12 @@ void GameInput::loop() {
   if (this->worker_ != nullptr) {
     const bool playing =
         (this->tetris_ != nullptr && this->tetris_->is_manual()) ||
-        (this->snake_ != nullptr && this->snake_->is_manual());
+        (this->snake_ != nullptr && this->snake_->is_manual()) ||
+        (this->breakout_ != nullptr && this->breakout_->is_manual()) ||
+        (this->pong_ != nullptr && this->pong_->is_manual()) ||
+        (this->cave_flyer_ != nullptr && this->cave_flyer_->is_manual()) ||
+        (this->invaders_ != nullptr && this->invaders_->is_manual()) ||
+        (this->game_2048_ != nullptr && this->game_2048_->is_manual());
     this->worker_->set_hold_active(playing);
   }
 }

@@ -22,15 +22,24 @@ func TestEncodePacket(t *testing.T) {
 	}
 }
 
-func TestButtonMappings(t *testing.T) {
-	m := NewMapper(AxisRange{0, 255}, AxisRange{0, 255})
+func TestButtonMappingsAndGameCycling(t *testing.T) {
+	r := AxisRange{0, 255}
+	m := NewMapper(r, r, r)
 	now := time.Unix(1000, 0)
+
 	cases := []struct {
 		code uint16
 		want Action
 	}{
 		{btnTL, ActionSelectTetris},
 		{btnTR, ActionSelectSnake},
+		{btnTR2, ActionSelectBreakout},
+		{btnTR2, ActionSelectPong},
+		{btnSelect, ActionSelectCaveFlyer},
+		{btnTR2, ActionSelectInvaders},
+		{btnTR2, ActionSelect2048},
+		{btnTR2, ActionSelectTetris}, // wraps around
+		{btnTL2, ActionSelect2048},   // previous wraps backwards
 		{btnMode, ActionSelectClock},
 		{btnSouth, ActionRotateCW},
 		{btnNorth, ActionRotateCCW},
@@ -42,7 +51,6 @@ func TestButtonMappings(t *testing.T) {
 		if len(got) != 1 || got[0] != tc.want {
 			t.Fatalf("code 0x%x: got %v, want [%v]", tc.code, got, tc.want)
 		}
-		// Release (0) and kernel repeat (2) must produce nothing.
 		if rel := m.HandleEvent(evKey, tc.code, 0, now); len(rel) != 0 {
 			t.Fatalf("release produced %v", rel)
 		}
@@ -53,55 +61,66 @@ func TestButtonMappings(t *testing.T) {
 }
 
 func TestDASAndARR(t *testing.T) {
-	m := NewMapper(AxisRange{0, 255}, AxisRange{0, 255})
+	r := AxisRange{0, 255}
+	m := NewMapper(r, r, r)
 	t0 := time.Unix(1000, 0)
 
 	got := m.HandleEvent(evAbs, absHat0X, -1, t0)
 	if len(got) != 1 || got[0] != ActionLeft {
 		t.Fatalf("press left: got %v", got)
 	}
-
-	// Before DAS (150 ms): no repeat.
 	if r := m.Tick(t0.Add(150 * time.Millisecond)); len(r) != 0 {
 		t.Fatalf("before DAS: got %v", r)
 	}
-	// At DAS (160 ms): first repeat.
 	if r := m.Tick(t0.Add(160 * time.Millisecond)); len(r) != 1 || r[0] != ActionLeft {
 		t.Fatalf("at DAS: got %v", r)
 	}
-	// After ARR (215 ms): second repeat.
 	if r := m.Tick(t0.Add(215 * time.Millisecond)); len(r) != 1 || r[0] != ActionLeft {
 		t.Fatalf("at ARR: got %v", r)
 	}
-
-	// Release stops repeats.
 	m.HandleEvent(evAbs, absHat0X, 0, t0.Add(220*time.Millisecond))
 	if r := m.Tick(t0.Add(300 * time.Millisecond)); len(r) != 0 {
 		t.Fatalf("after release: got %v", r)
 	}
 }
 
-func TestUpNeverRepeatsButSendsKeepalive(t *testing.T) {
-	m := NewMapper(AxisRange{0, 255}, AxisRange{0, 255})
+func TestUpEmitsUpHoldInsteadOfRepeatingUp(t *testing.T) {
+	r := AxisRange{0, 255}
+	m := NewMapper(r, r, r)
 	t0 := time.Unix(1000, 0)
 
 	got := m.HandleEvent(evAbs, absHat0Y, -1, t0)
 	if len(got) != 1 || got[0] != ActionUp {
 		t.Fatalf("press up: got %v", got)
 	}
-	if r := m.Tick(t0.Add(200 * time.Millisecond)); len(r) != 0 {
-		t.Fatalf("up must not auto-repeat at 200ms: got %v", r)
+	if rep := m.Tick(t0.Add(120 * time.Millisecond)); len(rep) != 1 || rep[0] != ActionUpHold {
+		t.Fatalf("held up should emit UP_HOLD (not ActionUp): got %v", rep)
 	}
-	if r := m.Tick(t0.Add(1000 * time.Millisecond)); len(r) != 1 || r[0] != ActionKeepalive {
-		t.Fatalf("up held 1s should emit KEEPALIVE: got %v", r)
+}
+
+func TestRightStickP2Pong(t *testing.T) {
+	r := AxisRange{0, 255}
+	m := NewMapper(r, r, r)
+	t0 := time.Unix(1000, 0)
+
+	got := m.HandleEvent(evAbs, absRY, 10, t0)
+	if len(got) != 1 || got[0] != ActionP2Up {
+		t.Fatalf("right stick up: got %v", got)
+	}
+	if rep := m.Tick(t0.Add(100 * time.Millisecond)); len(rep) != 1 || rep[0] != ActionP2Up {
+		t.Fatalf("right stick up repeat: got %v", rep)
+	}
+	m.HandleEvent(evAbs, absRY, 240, t0.Add(120*time.Millisecond))
+	if rep := m.Tick(t0.Add(220 * time.Millisecond)); len(rep) != 1 || rep[0] != ActionP2Down {
+		t.Fatalf("right stick down repeat: got %v", rep)
 	}
 }
 
 func TestStickHysteresisAndDiagonalUpGuard(t *testing.T) {
-	m := NewMapper(AxisRange{0, 255}, AxisRange{0, 255})
+	r := AxisRange{0, 255}
+	m := NewMapper(r, r, r)
 	t0 := time.Unix(1000, 0)
 
-	// Push stick diagonally right + up (X=+0.8, Y=-0.85): Right fires, Up must NOT fire!
 	m.HandleEvent(evAbs, absX, 230, t0)
 	got := m.HandleEvent(evAbs, absY, 20, t0)
 	for _, a := range got {
@@ -110,7 +129,6 @@ func TestStickHysteresisAndDiagonalUpGuard(t *testing.T) {
 		}
 	}
 
-	// Return X to center, then push straight Up (Y=10 -> normY ~ -0.92): Up fires!
 	m.HandleEvent(evAbs, absX, 128, t0.Add(10*time.Millisecond))
 	m.HandleEvent(evAbs, absY, 128, t0.Add(20*time.Millisecond))
 	got = m.HandleEvent(evAbs, absY, 10, t0.Add(30*time.Millisecond))

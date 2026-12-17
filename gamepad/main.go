@@ -2,14 +2,17 @@
 // IKEA OBEGRÄNSAD 16x16 LED panel over low-latency LAN UDP (port 4210).
 //
 // Global buttons (active anytime):
-//   L1      -> switch panel to Tetris (instant UDP + async Worker POST /set)
-//   R1      -> switch panel to Snake  (instant UDP + async Worker POST /set)
-//   PS      -> back to Clock          (instant UDP -> worker.dismiss())
+//   L1          -> switch panel to Tetris (instant UDP + async Worker POST /set)
+//   R1          -> switch panel to Snake  (instant UDP + async Worker POST /set)
+//   L2          -> cycle previous game across all 7 playable games
+//   R2 / Share  -> cycle next game across all 7 playable games
+//   PS          -> back to Clock          (instant UDP -> worker.dismiss())
 //
 // Gameplay (routed to whichever game is active; 5 s idle returns control to AI):
-//   D-pad / Left Stick -> move / steer (DAS/ARR auto-repeat on L/R/Down)
-//   Cross / Triangle   -> rotate CW / CCW (Tetris)
-//   Square / Up        -> hard drop (Tetris) / steer up (Snake)
+//   D-pad / Left Stick -> move / steer (DAS/ARR auto-repeat)
+//   Right Stick U/D    -> Player 2 paddle in 2P Pong
+//   Cross / Triangle   -> rotate CW / CCW (Tetris) / launch / flap / fire
+//   Square / Up        -> hard drop (Tetris) / steer / flap / fire
 //   Options            -> restart game
 package main
 
@@ -108,7 +111,7 @@ func (s *udpSender) Send(action Action) {
 	}
 
 	// Redundant re-send after 10 ms (same seq, deduplicated on ESP8266) for WiFi reliability.
-	if action != ActionKeepalive {
+	if action != ActionKeepalive && action != ActionUpHold {
 		go func(b [packetSize]byte, a *net.UDPAddr) {
 			time.Sleep(10 * time.Millisecond)
 			s.mu.Lock()
@@ -164,14 +167,12 @@ func syncWorkerImage(img int) {
 
 func dispatchAction(sender *udpSender, a Action) {
 	sender.Send(a)
-	switch a {
-	case ActionSelectTetris:
-		log.Printf("L1 -> Tetris")
-		syncWorkerImage(tetrisImageID)
-	case ActionSelectSnake:
-		log.Printf("R1 -> Snake")
-		syncWorkerImage(snakeImageID)
-	case ActionSelectClock:
+	if g, ok := gameForSelectAction(a); ok {
+		log.Printf("select -> %s (img %d)", g.name, g.img)
+		syncWorkerImage(g.img)
+		return
+	}
+	if a == ActionSelectClock {
 		log.Printf("PS -> Clock")
 	}
 }
@@ -185,9 +186,11 @@ func runDevice(ctx context.Context, path, name string, sender *udpSender) error 
 
 	rx, _ := ioctlGetAbsInfo(f.Fd(), absX)
 	ry, _ := ioctlGetAbsInfo(f.Fd(), absY)
-	log.Printf("connected: %s (%s) absX=[%d..%d] absY=[%d..%d]", name, path, rx.Min, rx.Max, ry.Min, ry.Max)
+	rry, _ := ioctlGetAbsInfo(f.Fd(), absRY)
+	log.Printf("connected: %s (%s) absX=[%d..%d] absY=[%d..%d] absRY=[%d..%d]",
+		name, path, rx.Min, rx.Max, ry.Min, ry.Max, rry.Min, rry.Max)
 
-	mapper := NewMapper(rx, ry)
+	mapper := NewMapper(rx, ry, rry)
 	events := make(chan inputEvent, 64)
 	errCh := make(chan error, 1)
 

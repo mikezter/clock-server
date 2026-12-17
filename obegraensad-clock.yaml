@@ -18,12 +18,12 @@ esphome:
   name: ${name}
   friendly_name: ${friendly_name}
 
-# Extra component only for the clock device (requires the desktop gamepad service).
+# Extra components only for the clock device (playable games + desktop gamepad service).
 external_components:
   - source:
       type: local
       path: components
-    components: [ game_input ]
+    components: [ game_input, breakout, pong, cave_flyer, invaders, game_2048 ]
 
 # Playable & self-playing Tetris (image 9); AI ticks every update_interval,
 # manual controller input overrides with playable gravity and returns to AI
@@ -72,6 +72,23 @@ cube:
 lava:
   id: demo_lava
 
+# Playable & self-playing Breakout (image 18), Pong 1P/2P (image 19),
+# Cave Flyer (image 20), Space Invaders (image 21), and 2048 (image 22).
+breakout:
+  id: demo_breakout
+
+pong:
+  id: demo_pong
+
+cave_flyer:
+  id: demo_cave_flyer
+
+invaders:
+  id: demo_invaders
+
+game_2048:
+  id: demo_2048
+
 wifi:
   ap:
     ssid: "${name} Fallback"
@@ -95,18 +112,23 @@ worker_sync:
   poll_interval: 2s
   # 0 = clock, 1..7, 12 (drawing) and 16 (weather) = bitmap from the Worker,
   # the ids below = animations in the firmware, 11 = all white (disabled).
-  max_image: 17
-  animations: [8, 9, 10, 13, 14, 15, 17]
+  max_image: 22
+  animations: [8, 9, 10, 13, 14, 15, 17, 18, 19, 20, 21, 22]
   disabled: [11]
 
 # Non-blocking LAN UDP receiver for the desktop Bluetooth DS4 gamepad bridge
-# (gamepad/panel-gamepad.service). Routes L1/R1/PS game switching and
-# gameplay input directly to Tetris and Snake.
+# (gamepad/panel-gamepad.service). Routes L1/R1/L2/R2/Share/PS game switching
+# and gameplay input directly to all 7 playable games.
 game_input:
   id: gamepad
   port: 4210
   tetris_id: demo_tetris
   snake_id: demo_snake
+  breakout_id: demo_breakout
+  pong_id: demo_pong
+  cave_flyer_id: demo_cave_flyer
+  invaders_id: demo_invaders
+  game_2048_id: demo_2048
   worker_id: worker
 
 script:
@@ -241,8 +263,13 @@ display:
           case 10: id(demo_snake).render(canvas);   break;
           case 13: id(game_of_life).render(canvas); break;
           case 14: id(demo_maze).render(canvas);    break;
-          case 15: id(demo_cube).render(canvas);    break;
-          case 17: id(demo_lava).render(canvas);    break;
+          case 15: id(demo_cube).render(canvas);       break;
+          case 17: id(demo_lava).render(canvas);       break;
+          case 18: id(demo_breakout).render(canvas);   break;
+          case 19: id(demo_pong).render(canvas);       break;
+          case 20: id(demo_cave_flyer).render(canvas); break;
+          case 21: id(demo_invaders).render(canvas);   break;
+          case 22: id(demo_2048).render(canvas);       break;
           default:
             // bitmap from the Worker (1..7, 12, 16)
             id(panel).set_bitmap(id(worker).rows());

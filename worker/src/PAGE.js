@@ -61,7 +61,7 @@ export const PAGE = `<!doctype html>
 <script>
   // image index -> label/icon. Matches your ESPHome globals:
   // 0=clock 1=test 2=smiley 3=heart 4=cloud 5=sun 6=lightning 7=battery 8=matrix 9=tetris 10=snake
-  // 12=drawing 13=life 14=maze 15=cube
+  // 12=drawing 13=life 14=maze 15=cube 16=weather 17=lava 18=breakout 19=pong 20=cave_flyer 21=invaders 22=2048
   const IMAGES = [
     { img:3, ico:"❤️", lbl:"Heart" },
     { img:2, ico:"🙂", lbl:"Smiley" },
@@ -72,6 +72,11 @@ export const PAGE = `<!doctype html>
     { img:8, ico:"🌧️", lbl:"Matrix" },
     { img:9, ico:"🟦", lbl:"Tetris" },
     { img:10, ico:"🐍", lbl:"Snake" },
+    { img:18, ico:"🧱", lbl:"Breakout" },
+    { img:19, ico:"🏓", lbl:"Pong" },
+    { img:20, ico:"🦇", lbl:"Cave Flyer" },
+    { img:21, ico:"👾", lbl:"Invaders" },
+    { img:22, ico:"🔢", lbl:"2048" },
     { img:13, ico:"🧬", lbl:"Life" },
     { img:14, ico:"🌀", lbl:"Maze" },
     { img:15, ico:"🧊", lbl:"Cube" },

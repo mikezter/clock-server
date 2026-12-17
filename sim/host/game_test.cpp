@@ -6,7 +6,12 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "breakout/breakout.h"
+#include "cave_flyer/cave_flyer.h"
 #include "esphome/components/obegraensad_panel/canvas.h"
+#include "game_2048/game_2048.h"
+#include "invaders/invaders.h"
+#include "pong/pong.h"
 #include "snake/snake.h"
 #include "tetris/tetris.h"
 
@@ -26,7 +31,12 @@ uint32_t random_uint32() {
 
 }  // namespace esphome
 
+using esphome::breakout::Breakout;
+using esphome::cave_flyer::CaveFlyer;
+using esphome::game_2048::Game2048;
+using esphome::invaders::SpaceInvaders;
 using esphome::obegraensad_panel::Canvas;
+using esphome::pong::Pong;
 using esphome::snake::SnakeGame;
 using esphome::tetris::Tetris;
 
@@ -318,6 +328,126 @@ void test_snake_manual_queue_and_ai_handover() {
   CHECK(!s.is_manual(), "snake reverts to AI after 5.0 s without input");
 }
 
+void test_breakout_manual_and_timeout() {
+  esphome::g_now = 0;
+  esphome::g_rng = 77;
+  Breakout b;
+  b.setup();
+  Canvas c;
+  b.render(c);
+  CHECK(c.lit_count() > 64, "breakout renders bricks, paddle, and ball");
+
+  b.on_input(Breakout::Input::LEFT);
+  b.on_input(Breakout::Input::ACTION);
+  CHECK(b.is_manual(), "breakout enters manual mode on input");
+
+  for (uint32_t ms = 16; ms <= 4900; ms += 16) {
+    esphome::g_now = ms;
+    c.clear();
+    b.render(c);
+  }
+  CHECK(b.is_manual(), "breakout stays manual before 5 s");
+  for (uint32_t ms = 4916; ms <= 5200; ms += 16) {
+    esphome::g_now = ms;
+    c.clear();
+    b.render(c);
+  }
+  CHECK(!b.is_manual(), "breakout reverts to AI after 5 s idle");
+}
+
+void test_pong_dual_manual_timers() {
+  esphome::g_now = 0;
+  esphome::g_rng = 88;
+  Pong p;
+  p.setup();
+  Canvas c;
+  p.render(c);
+  CHECK(c.lit_count() > 10, "pong renders paddles, net, and ball");
+
+  p.on_input(Pong::Input::P1_UP);
+  p.on_input(Pong::Input::P2_DOWN);
+  CHECK(p.is_p1_manual() && p.is_p2_manual(), "both Pong paddles enter manual mode independently");
+
+  // Keep P1 alive at t=3s while P2 stays idle.
+  for (uint32_t ms = 16; ms <= 5200; ms += 16) {
+    esphome::g_now = ms;
+    if (ms == 3008)
+      p.on_input(Pong::Input::P1_DOWN);
+    c.clear();
+    p.render(c);
+  }
+  CHECK(p.is_p1_manual(), "P1 stays manual after input at 3 s");
+  CHECK(!p.is_p2_manual(), "P2 reverts independently to AI after 5 s idle");
+
+  for (uint32_t ms = 5216; ms <= 8200; ms += 16) {
+    esphome::g_now = ms;
+    c.clear();
+    p.render(c);
+  }
+  CHECK(!p.is_manual(), "both paddles back on AI after 5 s idle");
+}
+
+void test_cave_flyer_manual_and_timeout() {
+  esphome::g_now = 0;
+  esphome::g_rng = 55;
+  CaveFlyer cf;
+  cf.setup();
+  Canvas c;
+  cf.render(c);
+  CHECK(c.lit_count() > 40, "cave_flyer renders cavern and flyer");
+
+  cf.on_input(CaveFlyer::Input::FLAP);
+  CHECK(cf.is_manual(), "cave_flyer enters manual mode on flap");
+
+  for (uint32_t ms = 16; ms <= 5200; ms += 16) {
+    esphome::g_now = ms;
+    c.clear();
+    cf.render(c);
+  }
+  CHECK(!cf.is_manual(), "cave_flyer reverts to AI after 5 s idle");
+}
+
+void test_invaders_manual_and_timeout() {
+  esphome::g_now = 0;
+  esphome::g_rng = 66;
+  SpaceInvaders si;
+  si.setup();
+  Canvas c;
+  si.render(c);
+  CHECK(c.lit_count() >= 30, "invaders renders formation, shields, and ship");
+
+  si.on_input(SpaceInvaders::Input::RIGHT);
+  si.on_input(SpaceInvaders::Input::FIRE);
+  CHECK(si.is_manual(), "invaders enters manual mode on input");
+
+  for (uint32_t ms = 16; ms <= 5200; ms += 16) {
+    esphome::g_now = ms;
+    c.clear();
+    si.render(c);
+  }
+  CHECK(!si.is_manual(), "invaders reverts to AI after 5 s idle");
+}
+
+void test_2048_manual_and_timeout() {
+  esphome::g_now = 0;
+  esphome::g_rng = 44;
+  Game2048 g;
+  g.setup();
+  Canvas c;
+  g.render(c);
+  CHECK(c.lit_count() >= 2, "2048 renders starting tiles");
+
+  g.on_input(Game2048::Input::LEFT);
+  CHECK(g.is_manual(), "2048 enters manual mode on slide");
+
+  for (uint32_t ms = 16; ms <= 5200; ms += 16) {
+    esphome::g_now = ms;
+    c.clear();
+    g.render(c);
+  }
+  CHECK(!g.is_manual(), "2048 reverts to AI after 5 s idle");
+}
+
 }  // namespace
 
 int main() {
@@ -326,6 +456,11 @@ int main() {
   test_tetris_wipe_gb_and_nes();
   test_tetris_manual_and_ai_handover();
   test_snake_manual_queue_and_ai_handover();
+  test_breakout_manual_and_timeout();
+  test_pong_dual_manual_timers();
+  test_cave_flyer_manual_and_timeout();
+  test_invaders_manual_and_timeout();
+  test_2048_manual_and_timeout();
   if (g_failures == 0) {
     printf("game_test: all tests passed\n");
     return 0;

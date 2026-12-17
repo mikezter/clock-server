@@ -12,27 +12,65 @@ const (
 	packetVersion = 1
 	packetSize    = 6
 
-	tetrisImageID = 9
-	snakeImageID  = 10
+	tetrisImageID    = 9
+	snakeImageID     = 10
+	breakoutImageID  = 18
+	pongImageID      = 19
+	caveFlyerImageID = 20
+	invadersImageID  = 21
+	game2048ImageID  = 22
 )
 
 type Action uint8
 
 const (
-	ActionNone         Action = 0x00
-	ActionLeft         Action = 0x01
-	ActionRight        Action = 0x02
-	ActionUp           Action = 0x03
-	ActionDown         Action = 0x04
-	ActionRotateCW     Action = 0x05
-	ActionRotateCCW    Action = 0x06
-	ActionHardDrop     Action = 0x07
-	ActionRestart      Action = 0x08
-	ActionKeepalive    Action = 0x09
-	ActionSelectTetris Action = 0x10
-	ActionSelectSnake  Action = 0x11
-	ActionSelectClock  Action = 0x12
+	ActionNone            Action = 0x00
+	ActionLeft            Action = 0x01
+	ActionRight           Action = 0x02
+	ActionUp              Action = 0x03
+	ActionDown            Action = 0x04
+	ActionRotateCW        Action = 0x05
+	ActionRotateCCW       Action = 0x06
+	ActionHardDrop        Action = 0x07
+	ActionRestart         Action = 0x08
+	ActionKeepalive       Action = 0x09
+	ActionP2Up            Action = 0x0A
+	ActionP2Down          Action = 0x0B
+	ActionUpHold          Action = 0x0C
+	ActionSelectTetris    Action = 0x10
+	ActionSelectSnake     Action = 0x11
+	ActionSelectClock     Action = 0x12
+	ActionSelectBreakout  Action = 0x13
+	ActionSelectPong      Action = 0x14
+	ActionSelectCaveFlyer Action = 0x15
+	ActionSelectInvaders  Action = 0x16
+	ActionSelect2048      Action = 0x17
 )
+
+type gameEntry struct {
+	action Action
+	img    int
+	name   string
+}
+
+var gameRoster = []gameEntry{
+	{ActionSelectTetris, tetrisImageID, "Tetris"},
+	{ActionSelectSnake, snakeImageID, "Snake"},
+	{ActionSelectBreakout, breakoutImageID, "Breakout"},
+	{ActionSelectPong, pongImageID, "Pong"},
+	{ActionSelectCaveFlyer, caveFlyerImageID, "Cave Flyer"},
+	{ActionSelectInvaders, invadersImageID, "Space Invaders"},
+	{ActionSelect2048, game2048ImageID, "2048"},
+}
+
+func gameForSelectAction(a Action) (gameEntry, bool) {
+	for _, g := range gameRoster {
+		if g.action == a {
+			return g, true
+		}
+	}
+	return gameEntry{}, false
+}
 
 func (a Action) String() string {
 	switch a {
@@ -54,12 +92,28 @@ func (a Action) String() string {
 		return "RESTART"
 	case ActionKeepalive:
 		return "KEEPALIVE"
+	case ActionP2Up:
+		return "P2_UP"
+	case ActionP2Down:
+		return "P2_DOWN"
+	case ActionUpHold:
+		return "UP_HOLD"
 	case ActionSelectTetris:
 		return "SELECT_TETRIS"
 	case ActionSelectSnake:
 		return "SELECT_SNAKE"
 	case ActionSelectClock:
 		return "SELECT_CLOCK"
+	case ActionSelectBreakout:
+		return "SELECT_BREAKOUT"
+	case ActionSelectPong:
+		return "SELECT_PONG"
+	case ActionSelectCaveFlyer:
+		return "SELECT_CAVE_FLYER"
+	case ActionSelectInvaders:
+		return "SELECT_INVADERS"
+	case ActionSelect2048:
+		return "SELECT_2048"
 	default:
 		return "NONE"
 	}
@@ -83,25 +137,32 @@ const (
 
 	absX     = 0x00
 	absY     = 0x01
+	absRY    = 0x04 // Right Stick Y (2P Pong)
 	absHat0X = 0x10
 	absHat0Y = 0x11
 
-	btnSouth = 0x130 // Cross
-	btnEast  = 0x131 // Circle
-	btnNorth = 0x133 // Triangle
-	btnWest  = 0x134 // Square
-	btnTL    = 0x136 // L1
-	btnTR    = 0x137 // R1
-	btnStart = 0x13b // Options
-	btnMode  = 0x13c // PS
+	btnSouth  = 0x130 // Cross
+	btnEast   = 0x131 // Circle
+	btnNorth  = 0x133 // Triangle
+	btnWest   = 0x134 // Square
+	btnTL     = 0x136 // L1 -> Tetris
+	btnTR     = 0x137 // R1 -> Snake
+	btnTL2    = 0x138 // L2 -> Prev game
+	btnTR2    = 0x139 // R2 -> Next game
+	btnSelect = 0x13a // Share -> Next game
+	btnStart  = 0x13b // Options -> Restart
+	btnMode   = 0x13c // PS -> Clock
 )
 
-// DAS/ARR and hysteresis parameters tuned for 16x16 Tetris & Snake.
+// DAS/ARR and hysteresis parameters tuned across all 7 playable games.
 const (
 	dasDelay       = 160 * time.Millisecond
+	dasUpHold      = 120 * time.Millisecond
+	dasP2          = 100 * time.Millisecond
 	arrLR          = 55 * time.Millisecond
 	arrDown        = 50 * time.Millisecond
-	upKeepalive    = 1000 * time.Millisecond
+	arrUpHold      = 50 * time.Millisecond
+	arrP2          = 50 * time.Millisecond
 	stickEnterLRD  = 0.55
 	stickRelease   = 0.35
 	stickEnterUp   = 0.78 // stricter so diagonal L/R push won't accidentally hard-drop
@@ -136,32 +197,42 @@ type holdState struct {
 }
 
 // Mapper turns raw Linux evdev button/axis events into discrete game actions
-// with stick hysteresis and DAS/ARR repeat.
+// with stick hysteresis, DAS/ARR repeat, L2/R2/Share cycling, and P2 Right Stick.
 type Mapper struct {
-	rangeX AxisRange
-	rangeY AxisRange
-	normX  float64
-	normY  float64
+	rangeX  AxisRange
+	rangeY  AxisRange
+	rangeRY AxisRange
+	normX   float64
+	normY   float64
+	normRY  float64
 
 	dpadX int32
 	dpadY int32
 
 	stickL, stickR, stickU, stickD bool
+	stickP2U, stickP2D             bool
 
-	holdL holdState
-	holdR holdState
-	holdU holdState
-	holdD holdState
+	holdL   holdState
+	holdR   holdState
+	holdU   holdState
+	holdD   holdState
+	holdP2U holdState
+	holdP2D holdState
+
+	gameIdx int // -1 = clock/none, 0..len(gameRoster)-1
 }
 
-func NewMapper(rangeX, rangeY AxisRange) *Mapper {
+func NewMapper(rangeX, rangeY, rangeRY AxisRange) *Mapper {
 	if rangeX.Max <= rangeX.Min {
 		rangeX = AxisRange{Min: 0, Max: 255}
 	}
 	if rangeY.Max <= rangeY.Min {
 		rangeY = AxisRange{Min: 0, Max: 255}
 	}
-	return &Mapper{rangeX: rangeX, rangeY: rangeY}
+	if rangeRY.Max <= rangeRY.Min {
+		rangeRY = AxisRange{Min: 0, Max: 255}
+	}
+	return &Mapper{rangeX: rangeX, rangeY: rangeY, rangeRY: rangeRY, gameIdx: -1}
 }
 
 // HandleEvent processes one evdev event and returns any immediate actions.
@@ -172,11 +243,28 @@ func (m *Mapper) HandleEvent(evType, code uint16, value int32, now time.Time) []
 			return nil
 		}
 		switch code {
-		case btnTL:
+		case btnTL: // L1 -> Tetris
+			m.gameIdx = 0
 			return []Action{ActionSelectTetris}
-		case btnTR:
+		case btnTR: // R1 -> Snake
+			m.gameIdx = 1
 			return []Action{ActionSelectSnake}
-		case btnMode:
+		case btnTL2: // L2 -> Prev game
+			if m.gameIdx < 0 {
+				m.gameIdx = len(gameRoster) - 1
+			} else {
+				m.gameIdx = (m.gameIdx - 1 + len(gameRoster)) % len(gameRoster)
+			}
+			return []Action{gameRoster[m.gameIdx].action}
+		case btnTR2, btnSelect: // R2 / Share -> Next game
+			if m.gameIdx < 0 {
+				m.gameIdx = 0
+			} else {
+				m.gameIdx = (m.gameIdx + 1) % len(gameRoster)
+			}
+			return []Action{gameRoster[m.gameIdx].action}
+		case btnMode: // PS -> Clock
+			m.gameIdx = -1
 			return []Action{ActionSelectClock}
 		case btnSouth:
 			return []Action{ActionRotateCW}
@@ -199,6 +287,8 @@ func (m *Mapper) HandleEvent(evType, code uint16, value int32, now time.Time) []
 			m.normX = m.rangeX.Normalize(value)
 		case absY:
 			m.normY = m.rangeY.Normalize(value)
+		case absRY:
+			m.normRY = m.rangeRY.Normalize(value)
 		default:
 			return nil
 		}
@@ -233,6 +323,17 @@ func (m *Mapper) updateStickBooleans() {
 	} else {
 		m.stickU = m.normY <= -stickEnterUp && absX <= stickUpMaxX
 	}
+
+	if m.stickP2U {
+		m.stickP2U = m.normRY < -stickRelease
+	} else {
+		m.stickP2U = m.normRY <= -stickEnterLRD
+	}
+	if m.stickP2D {
+		m.stickP2D = m.normRY > stickRelease
+	} else {
+		m.stickP2D = m.normRY >= stickEnterLRD
+	}
 }
 
 func (m *Mapper) reconcileDirections(now time.Time) []Action {
@@ -257,8 +358,14 @@ func (m *Mapper) reconcileDirections(now time.Time) []Action {
 	if updateHold(&m.holdD, wantD, now, dasDelay) {
 		out = append(out, ActionDown)
 	}
-	if updateHold(&m.holdU, wantU, now, upKeepalive) {
+	if updateHold(&m.holdU, wantU, now, dasUpHold) {
 		out = append(out, ActionUp)
+	}
+	if updateHold(&m.holdP2U, m.stickP2U && !m.stickP2D, now, dasP2) {
+		out = append(out, ActionP2Up)
+	}
+	if updateHold(&m.holdP2D, m.stickP2D && !m.stickP2U, now, dasP2) {
+		out = append(out, ActionP2Down)
 	}
 	return out
 }
@@ -275,7 +382,7 @@ func updateHold(h *holdState, want bool, now time.Time, initialDelay time.Durati
 	return false
 }
 
-// Tick emits DAS/ARR repeats (Left/Right/Down) and Up keepalives for held inputs.
+// Tick emits DAS/ARR repeats (Left/Right/Down, P2 Up/Down) and UP_HOLD repeats.
 func (m *Mapper) Tick(now time.Time) []Action {
 	var out []Action
 	if m.holdL.held && !now.Before(m.holdL.nextDue) {
@@ -291,13 +398,22 @@ func (m *Mapper) Tick(now time.Time) []Action {
 		m.holdD.nextDue = now.Add(arrDown)
 	}
 	if m.holdU.held && !now.Before(m.holdU.nextDue) {
-		// Never repeat UP (avoids multi-hard-drop in Tetris), but keep Snake manual mode alive.
-		out = append(out, ActionKeepalive)
-		m.holdU.nextDue = now.Add(upKeepalive)
+		// Distinct UP_HOLD keeps Pong P1 gliding upward and Snake alive without
+		// re-triggering Tetris hard drop, Cave Flyer flap, or 2048 slide.
+		out = append(out, ActionUpHold)
+		m.holdU.nextDue = now.Add(arrUpHold)
+	}
+	if m.holdP2U.held && !now.Before(m.holdP2U.nextDue) {
+		out = append(out, ActionP2Up)
+		m.holdP2U.nextDue = now.Add(arrP2)
+	}
+	if m.holdP2D.held && !now.Before(m.holdP2D.nextDue) {
+		out = append(out, ActionP2Down)
+		m.holdP2D.nextDue = now.Add(arrP2)
 	}
 	return out
 }
 
 func (m *Mapper) AnyHeld() bool {
-	return m.holdL.held || m.holdR.held || m.holdU.held || m.holdD.held
+	return m.holdL.held || m.holdR.held || m.holdU.held || m.holdD.held || m.holdP2U.held || m.holdP2D.held
 }

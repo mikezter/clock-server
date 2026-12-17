@@ -5,3 +5,8 @@ life e81c2f4696e5e69b
 maze d18d97dce2c93f30
 cube 1b1b97d56f4e7c0a
 lava 15bee3bac08396a3
+breakout 5a39f9ca619b4c49
+pong 1dfd338f3d83b637
+cave_flyer e1b943c61519463c
+invaders cc7b2d76e73ca437
+game_2048 8277f2488cfb70af
