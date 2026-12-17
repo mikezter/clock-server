@@ -141,7 +141,8 @@ export const GALLERY_PAGE = `<!doctype html>
       del.disabled = true;
       try {
         const r = await fetch("/gallery/items/" + encodeURIComponent(item.id), { method: "DELETE" });
-        if (!r.ok && r.status !== 404) throw new Error(r.status); // 404: already gone
+        // 404: already gone
+        if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => ({}))).error || r.status);
         el.remove();
         status.textContent = item.name + " deleted";
         showEmpty();
@@ -158,7 +159,7 @@ export const GALLERY_PAGE = `<!doctype html>
   async function load() {
     try {
       const r = await fetch("/gallery/items");
-      if (!r.ok) throw new Error(r.status);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
       const list = await r.json();
       items.replaceChildren();
       empty.hidden = true;

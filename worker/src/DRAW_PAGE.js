@@ -590,8 +590,8 @@ export const DRAW_PAGE = `<!doctype html>
     if (!id) return;
     try {
       const r = await fetch("/gallery/items/" + encodeURIComponent(id));
-      if (!r.ok) throw new Error(r.status === 404 ? "it is no longer in the gallery" : r.status);
-      const item = await r.json();
+      const item = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(r.status === 404 ? "it is no longer in the gallery" : item.error || r.status);
       if (dirty) return; // already painting
       setDrawing(item.rows, item, false);
       if (draft) toast("Your unsaved drawing is still there", "Restore", { ...draft, dirty: true });

@@ -2,6 +2,7 @@ import { SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { weatherFrame } from "../src/weather";
 import { parseCArrays } from "../src/carray";
+import worker from "../src/index";
 
 const BASE = "http://example.com";
 const post = (path, body) =>
@@ -175,6 +176,28 @@ describe("clock-server", () => {
 			expect((await post("/gallery/items", { ...good, ...bad })).status).toBe(400);
 		}
 		expect((await SELF.fetch(BASE + "/gallery/items", { method: "POST", body: "null" })).status).toBe(400);
+	});
+
+	// For some minutes after a deploy the busy Durable Object can still run the old
+	// code: the new Worker then calls methods it does not have (seen live 2026-12-17).
+	it("gallery: a Durable Object with old code gives a readable 503, not a crash", async () => {
+		const missing = (name) => async () => {
+			throw new TypeError(`The RPC receiver does not implement the method "${name}".`);
+		};
+		const names = ["listGallery", "getGalleryItem", "saveGalleryItem", "deleteGalleryItem"];
+		const oldPanel = Object.fromEntries(names.map((n) => [n, missing(n)]));
+		const env = { PANEL: { getByName: () => oldPanel } };
+		const body = JSON.stringify({ name: "Cat", icon: "🐈", rows: new Array(16).fill(1) });
+		for (const [path, init] of [
+			["/gallery/items", { method: "POST", body }],
+			["/gallery/items", {}],
+			["/gallery/items/abc", {}],
+			["/gallery/items/abc", { method: "DELETE" }],
+		]) {
+			const r = await worker.fetch(new Request(BASE + path, init), env);
+			expect(r.status).toBe(503);
+			expect((await r.json()).error).toContain("try again");
+		}
 	});
 
 	it("serves the icon data", async () => {

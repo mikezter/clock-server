@@ -76,7 +76,8 @@ opening any ports. The device polls the Worker; the Worker never reaches in.
   to `(1 << c)` in getRows() (and back in setDrawing()).
 
 ## Deploy
-`npx wrangler deploy` (from `worker/`). Tests: `npx vitest run` (routes, expiry, custom drawing, gallery, C array parser).
+`npx wrangler deploy` (from `worker/`). The Durable Object can run the old code for some minutes after a
+deploy (seen: 3 min); until then new `Panel` methods fail with "The RPC receiver does not implement the method". Tests: `npx vitest run` (routes, expiry, custom drawing, gallery, C array parser).
 
 ## Next planned feature
 More library images (`src/IMAGES.js` + buttons in `PAGE.js`) now only need a Worker

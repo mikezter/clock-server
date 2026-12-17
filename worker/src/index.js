@@ -249,7 +249,19 @@ export default {
       return Response.json(EMOJI, { headers: { "Cache-Control": "public, max-age=86400" } });
     }
     const g = url.pathname.match(/^\/gallery\/items(?:\/([\w-]+))?$/);
-    if (g) return gallery(request, panel, g[1]);
+    if (g) {
+      try {
+        return await gallery(request, panel, g[1]);
+      } catch (e) {
+        // Mostly right after a deploy: the Durable Object may run the old code,
+        // without the methods called here, for some minutes.
+        console.error("gallery:", e);
+        return Response.json(
+          { error: "storage is not ready, try again in a few minutes" },
+          { status: 503, headers: { "Cache-Control": "no-store" } },
+        );
+      }
+    }
 
     // --- PWA manifest, service worker, icons ---
     if (request.method === "GET") {
