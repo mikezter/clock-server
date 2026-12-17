@@ -70,15 +70,13 @@ class Maze : public PollingComponent {
   static constexpr uint8_t NO_PARENT = 0xFF;
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
 
-  // Linear BCM levels (0..255). Floor 24 uses bit 4 (plane 3) so dim walls
-  // survive low global brightness when LSB planes drop out.
-  static constexpr uint8_t BASE_LEVEL = 24;
-  static constexpr uint8_t VISITED_LEVEL = 44;
-  static constexpr uint8_t PATH_LEVEL = 195;
+  // Perceptual brightness levels (0..255); Canvas applies the panel tone curve.
+  static constexpr uint8_t BASE_LEVEL = 78;
+  static constexpr uint8_t VISITED_LEVEL = 106;
+  static constexpr uint8_t PATH_LEVEL = 223;
 
   enum class Phase : uint8_t { CARVE, HOLD_MAZE, FLOOD, FOUND, TRACE, SHOW, FADE };
 
-  static uint8_t perc_to_bcm_(uint32_t perc);
   static uint8_t pulse_wave_(uint32_t t_ms, uint32_t period_ms);
 
   int grid_n_() const {

@@ -17,6 +17,9 @@ CPPFLAGS += -I../stubs -I$(ROOT)/components
 ifdef PLANES
 CPPFLAGS += -DOBEGRAENSAD_BCM_PLANES=$(PLANES)
 endif
+ifdef TONE_CURVE
+CPPFLAGS += -DOBEGRAENSAD_TONE_CURVE=$(TONE_CURVE)
+endif
 
 $(OUT): $(SRCS) $(HDRS) Makefile
 	@mkdir -p $(dir $@)

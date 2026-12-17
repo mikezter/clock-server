@@ -77,18 +77,11 @@ uint16_t SnakeGame::fade_len_(uint16_t len) {
   return n;
 }
 
-uint8_t SnakeGame::perc_to_bcm_(uint32_t perc) {
-  if (perc >= 255u)
-    return 255u;
-  return (uint8_t) ((perc * perc + perc) >> 8);
-}
-
 uint8_t SnakeGame::tail_gradient_(uint32_t pos_256, uint32_t fade_256) {
   if (fade_256 == 0u || pos_256 >= fade_256)
     return obegraensad_panel::Canvas::FULL;
   const uint32_t t = (pos_256 * 256u) / fade_256;  // 0..255
-  const uint32_t q = (t * t) >> 8;                 // quadratic perceptual ramp
-  return (uint8_t) (TAIL_MIN_LEVEL + (((255u - TAIL_MIN_LEVEL) * q) >> 8));
+  return (uint8_t) (TAIL_MIN_PERC + (((255u - TAIL_MIN_PERC) * t) >> 8));
 }
 
 uint8_t SnakeGame::food_perc_(uint32_t now) {
@@ -304,10 +297,10 @@ void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
         }
       }
 
-      // 1. Vacated tail cell fades smoothly down from TAIL_MIN_LEVEL to 0.
+      // 1. Vacated tail cell fades smoothly down from TAIL_MIN_PERC to 0.
       if (this->prev_tail_ >= 0 && u < 256u) {
         const uint32_t r = 256u - u;
-        const uint8_t level = (uint8_t) (((uint32_t) TAIL_MIN_LEVEL * r * r) >> 16);
+        const uint8_t level = (uint8_t) (((uint32_t) TAIL_MIN_PERC * r) >> 8);
         if (level > 0)
           canvas.set(this->prev_tail_ % W, this->prev_tail_ / W, level);
       }
@@ -340,9 +333,8 @@ void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
           start_perc = TAIL_MIN_PERC;
         }
         const uint32_t head_perc = start_perc + (((255u - start_perc) * u) >> 8);
-        const uint8_t head_level = perc_to_bcm_(head_perc);
-        if (head_level > 0)
-          canvas.set(head_c % W, head_c / W, head_level);
+        if (head_perc > 0)
+          canvas.set(head_c % W, head_c / W, (uint8_t) head_perc);
       }
 
       // 4. Gently breathing food (fades in smoothly when newly placed after eating).
@@ -350,9 +342,8 @@ void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
         uint32_t fp = food_perc_(now);
         if (this->ate_last_step_ && u < 256u)
           fp = (fp * u) >> 8;
-        const uint8_t fl = perc_to_bcm_(fp);
-        if (fl > 0)
-          canvas.set(this->food_ % W, this->food_ / W, fl);
+        if (fp > 0)
+          canvas.set(this->food_ % W, this->food_ / W, (uint8_t) fp);
       }
       return;
     }

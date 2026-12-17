@@ -53,7 +53,7 @@ void Life::dump_config() {
 
 void Life::restart_(const uint16_t *rows) {
   memcpy(this->cells_, rows, sizeof(this->cells_));
-  memset(this->dying_, 0, sizeof(this->dying_));
+  memcpy(this->born_, rows, sizeof(this->born_));
   for (auto &h : this->history_)
     h = 0xFFFFFFFFu;
   this->history_pos_ = 0;
@@ -142,7 +142,7 @@ void Life::step_() {
     next[y] = (uint16_t) (s1 & ~s2 & (s0 | mid));
   }
   for (int y = 0; y < N; y++) {
-    this->dying_[y] = (uint16_t) (this->cells_[y] & ~next[y]);
+    this->born_[y] = static_cast<uint16_t>(next[y] & ~this->cells_[y]);
     this->cells_[y] = next[y];
   }
 }
@@ -184,15 +184,49 @@ void Life::update() {
 }
 
 void Life::render(obegraensad_panel::Canvas &canvas) {
-  this->last_render_ = millis();
+  const uint32_t now = millis();
+  uint32_t dt = now - this->last_render_;
+  if (this->last_render_ == 0u || dt > PAUSE_AFTER_MS) {
+    // Returning after being hidden: snap phosphor cleanly to live cells.
+    memset(this->glow_, 0, sizeof(this->glow_));
+    for (int y = 0; y < N; y++)
+      for (int x = 0; x < N; x++)
+        if (this->cells_[y] & (0x8000u >> x))
+          this->glow_[y][x] = static_cast<uint16_t>(BIRTH_LEVEL) << 8;
+    dt = 0u;
+  } else if (dt > 100u) {
+    dt = 100u;
+  }
+  this->last_render_ = now;
+
+  // Continuous 60 fps phosphor evolution:
+  //   - Newborn cells (or held time digits) bloom swiftly toward BIRTH_LEVEL (255)
+  //   - Mature surviving cells settle gently toward MATURE_LEVEL (208)
+  //   - Dead cells decay smoothly over ~750 ms into deep dark phosphor trails
+  const uint32_t rise = dt * 520u;     // ~125 ms 0 -> 255 bloom
+  const uint32_t settle = dt * 110u;   // ~110 ms 255 -> 208 calm settle
+  const uint32_t decay = dt * 72u;     // ~740 ms 208 -> 0 multi-gen afterglow
+
   for (int y = 0; y < N; y++) {
     for (int x = 0; x < N; x++) {
-      const uint16_t b = (uint16_t) (0x8000u >> x);
+      const uint16_t b = static_cast<uint16_t>(0x8000u >> x);
+      uint16_t &g = this->glow_[y][x];
       if (this->cells_[y] & b) {
-        canvas.set(x, y);
-      } else if (this->dying_[y] & b) {
-        canvas.set(x, y, AFTERGLOW_LEVEL);
+        const uint16_t target =
+            static_cast<uint16_t>((this->hold_ > 0 || (this->born_[y] & b)) ? BIRTH_LEVEL : MATURE_LEVEL) << 8;
+        if (g < target) {
+          const uint32_t n = static_cast<uint32_t>(g) + rise;
+          g = n > target ? target : static_cast<uint16_t>(n);
+        } else if (g > target) {
+          const uint32_t n = g > settle ? (g - settle) : 0u;
+          g = n < target ? target : static_cast<uint16_t>(n);
+        }
+      } else if (g > 0u) {
+        g = g > decay ? static_cast<uint16_t>(g - decay) : 0u;
       }
+      const uint8_t out = static_cast<uint8_t>(g >> 8);
+      if (out > 0u)
+        canvas.set(x, y, out);
     }
   }
 }

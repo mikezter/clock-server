@@ -63,14 +63,12 @@ class SnakeGame : public PollingComponent {
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
   static constexpr uint32_t MIN_STEP_MS = 50;
   static constexpr uint8_t TAIL_FADE_PCT = 70;
-  static constexpr uint8_t TAIL_MIN_LEVEL = 24;
-  static constexpr uint8_t TAIL_MIN_PERC = 78;       // perc_to_bcm(78) == 24
+  static constexpr uint8_t TAIL_MIN_PERC = 78;       // perceptual tail-tip floor
   static constexpr uint32_t FOOD_PULSE_MS = 3600;    // slow, calm breathing period
-  static constexpr uint8_t FOOD_MIN_PERC = 176;      // ~69% perceived (~48% duty)
-  static constexpr uint8_t FOOD_MAX_PERC = 248;      // ~97% perceived (~95% duty)
+  static constexpr uint8_t FOOD_MIN_PERC = 176;      // ~69% perceived
+  static constexpr uint8_t FOOD_MAX_PERC = 248;      // ~97% perceived
 
   static uint16_t fade_len_(uint16_t len);
-  static uint8_t perc_to_bcm_(uint32_t perc);
   static uint8_t tail_gradient_(uint32_t pos_256, uint32_t fade_256);
   static uint8_t food_perc_(uint32_t now);
 

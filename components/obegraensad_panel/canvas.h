@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstring>
 
+#include "tone_curve.h"
+
 namespace esphome {
 namespace obegraensad_panel {
 
@@ -11,11 +13,12 @@ namespace obegraensad_panel {
 // GET /img/<id> rows. No rotation and no LED mapping: the panel applies both
 // when it turns the canvas into its shift-register frame.
 //
-// A pixel has a brightness level 0..255, stored as PLANES bit planes (plane 0
-// = most significant bit). With PLANES = 7 (7-bit BCM, 128 grey levels), the
-// top 7 bits of `level` are stored in plane[0..6] and shifted out with binary
-// weighted on-times by the panel driver. Override at compile time with
-// -DOBEGRAENSAD_BCM_PLANES=N (set automatically by display.py from bcm_preset).
+// Animations always draw in perceptual brightness 0..255 via set() / set_max().
+// Canvas converts perceptual values to PLANES-bit linear BCM duty (plane 0 =
+// MSB, plane PLANES-1 = LSB) through the panel's compile-time tone curve
+// (-DOBEGRAENSAD_TONE_CURVE: 0=linear, 1=quad, 2=cie1931, configured via YAML
+// `tone_curve:`). Override bit depth with -DOBEGRAENSAD_BCM_PLANES=N (set by
+// display.py from bcm_preset, up to 10-bit / 1024 levels @ 60 fps).
 // Header-only and free of ESPHome dependencies, so the host simulator uses
 // the very same code.
 #ifndef OBEGRAENSAD_BCM_PLANES
@@ -25,21 +28,31 @@ namespace obegraensad_panel {
 struct Canvas {
   static constexpr int SIZE = 16;
   static constexpr int PLANES = OBEGRAENSAD_BCM_PLANES;
+  static constexpr ToneCurve CURVE = static_cast<ToneCurve>(OBEGRAENSAD_TONE_CURVE);
   static constexpr uint8_t FULL = 255;
+  static constexpr uint16_t MAX_LINEAR = static_cast<uint16_t>((1u << PLANES) - 1u);
 
   uint16_t plane[PLANES][SIZE]{};
 
   static constexpr uint16_t col_bit(int x) { return (uint16_t) (0x8000u >> x); }
 
+  static inline uint16_t encode_level(uint8_t perceptual) {
+    return tone_encode<PLANES, CURVE>(perceptual);
+  }
+
+  static inline uint8_t decode_level(uint16_t linear) {
+    return tone_decode<PLANES, CURVE>(linear);
+  }
+
   void clear() { memset(this->plane, 0, sizeof(this->plane)); }
 
-  // Set a pixel to `level` (overwrites; level 0 turns it off). Clipped.
-  void set(int x, int y, uint8_t level = FULL) {
+  // Write a raw PLANES-bit linear BCM duty value (0..MAX_LINEAR). Clipped.
+  void set_linear(int x, int y, uint16_t linear) {
     if ((unsigned) x >= (unsigned) SIZE || (unsigned) y >= (unsigned) SIZE)
       return;
     const uint16_t b = col_bit(x);
     for (int p = 0; p < PLANES; p++) {
-      if ((level >> (7 - p)) & 1) {
+      if ((linear >> (PLANES - 1 - p)) & 1u) {
         this->plane[p][y] |= b;
       } else {
         this->plane[p][y] &= (uint16_t) ~b;
@@ -47,23 +60,40 @@ struct Canvas {
     }
   }
 
-  // Read back a pixel's quantized brightness level (top PLANES bits, 0..255).
-  uint8_t get(int x, int y) const {
+  // Read back a pixel's raw PLANES-bit linear BCM duty value (0..MAX_LINEAR).
+  uint16_t get_linear(int x, int y) const {
     if ((unsigned) x >= (unsigned) SIZE || (unsigned) y >= (unsigned) SIZE)
       return 0;
     const uint16_t b = col_bit(x);
-    uint8_t level = 0;
+    uint16_t linear = 0;
     for (int p = 0; p < PLANES; p++) {
       if (this->plane[p][y] & b)
-        level |= (uint8_t) (1u << (7 - p));
+        linear |= static_cast<uint16_t>(1u << (PLANES - 1 - p));
     }
-    return level;
+    return linear;
   }
 
-  // Set a pixel only if `level` is brighter than its current quantized value.
+  // Set a pixel to perceptual brightness `level` (0..255).
+  void set(int x, int y, uint8_t level = FULL) {
+    this->set_linear(x, y, encode_level(level));
+  }
+
+  // Explicitly set a pixel using the CIE 1931 lightness LUT regardless of CURVE.
+  void set_cie(int x, int y, uint8_t perceptual) {
+    this->set_linear(x, y, cie1931_to_linear<PLANES>(perceptual));
+  }
+
+  // Read back a pixel's perceptual brightness level (0..255).
+  uint8_t get(int x, int y) const {
+    return decode_level(this->get_linear(x, y));
+  }
+
+  // Set a pixel only if `level` is brighter than its current value.
+  // Compares in linear space (monotonic under all tone curves).
   void set_max(int x, int y, uint8_t level) {
-    if (level > this->get(x, y))
-      this->set(x, y, level);
+    const uint16_t lin = encode_level(level);
+    if (lin > this->get_linear(x, y))
+      this->set_linear(x, y, lin);
   }
 
   // True if the pixel is lit at all.

@@ -61,7 +61,7 @@ static inline float depth_level(float z, bool is_front) {
     d = 0.0f;
   else if (d > 1.0f)
     d = 1.0f;
-  return is_front ? (145.0f + 110.0f * d) : (32.0f + 56.0f * d);
+  return is_front ? (185.0f + 65.0f * d) : (72.0f + 73.0f * d);
 }
 
 // Xiaolin Wu sub-pixel anti-aliased line with per-pixel Z-depth shading.
@@ -81,28 +81,45 @@ static void line_aa(uint8_t buf[16][16], float x0, float y0, float z0, float x1,
   const float dx = x1 - x0;
   const float dy = y1 - y0;
   const float dz = z1 - z0;
-  const int ix0 = (int) floorf(x0 + 0.5f);
-  const int ix1 = (int) floorf(x1 + 0.5f);
+  const int ix0 = (int) floorf(x0);
+  const int ix1 = (int) ceilf(x1);
 
-  if (ix0 == ix1) {
+  if (dx < 1e-4f) {
     const float lvl = depth_level(0.5f * (z0 + z1), is_front);
-    const int iy = (int) floorf(0.5f * (y0 + y1) + 0.5f);
-    if (steep)
-      plot_max(buf, iy, ix0, lvl);
-    else
-      plot_max(buf, ix0, iy, lvl);
+    const int ix = (int) floorf(x0);
+    const int iy = (int) floorf(0.5f * (y0 + y1));
+    const float fx = x0 - (float) ix;
+    const float fy = 0.5f * (y0 + y1) - (float) iy;
+    auto splat = [&](int px, int py, float w) {
+      if (steep)
+        plot_max(buf, py, px, lvl * w);
+      else
+        plot_max(buf, px, py, lvl * w);
+    };
+    splat(ix, iy, (1.0f - fx) * (1.0f - fy));
+    splat(ix + 1, iy, fx * (1.0f - fy));
+    splat(ix, iy + 1, (1.0f - fx) * fy);
+    splat(ix + 1, iy + 1, fx * fy);
     return;
   }
 
   for (int x = ix0; x <= ix1; x++) {
-    float u = dx > 1e-4f ? ((float) x - x0) / dx : 0.0f;
+    // Fractional endpoint coverage eliminates sub-pixel pop-in/out at corners.
+    float end_cov = 1.0f;
+    if ((float) x < x0)
+      end_cov = 1.0f - (x0 - (float) x);
+    else if ((float) x > x1)
+      end_cov = 1.0f - ((float) x - x1);
+    if (end_cov <= 0.0f)
+      continue;
+    float u = ((float) x - x0) / dx;
     if (u < 0.0f)
       u = 0.0f;
     else if (u > 1.0f)
       u = 1.0f;
     const float y = y0 + dy * u;
     const float z = z0 + dz * u;
-    const float base = depth_level(z, is_front);
+    const float base = depth_level(z, is_front) * end_cov;
     const int iy = (int) floorf(y);
     const float frac = y - (float) iy;
     if (steep) {
@@ -175,11 +192,19 @@ void Cube::render(obegraensad_panel::Canvas &canvas) {
     const int a = EDGES[e][0], b = EDGES[e][1];
     line_aa(buf, fx[a], fy[a], world[a][2], fx[b], fy[b], world[b][2], front[e]);
   }
-  // Subtle vertex emphasis on front corners to anchor the 3D silhouette.
+  // Sub-pixel bilinear vertex glow on front corners anchors the 3D silhouette
+  // without integer-grid snapping jitter.
   for (int i = 0; i < 8; i++) {
     if (front_vert[i]) {
-      const float boost = depth_level(world[i][2], true) + 25.0f;
-      plot_max(buf, (int) floorf(fx[i] + 0.5f), (int) floorf(fy[i] + 0.5f), boost);
+      const float boost = depth_level(world[i][2], true) + 22.0f;
+      const int vx = (int) floorf(fx[i]);
+      const int vy = (int) floorf(fy[i]);
+      const float wx = fx[i] - (float) vx;
+      const float wy = fy[i] - (float) vy;
+      plot_max(buf, vx, vy, boost * (1.0f - wx) * (1.0f - wy));
+      plot_max(buf, vx + 1, vy, boost * wx * (1.0f - wy));
+      plot_max(buf, vx, vy + 1, boost * (1.0f - wx) * wy);
+      plot_max(buf, vx + 1, vy + 1, boost * wx * wy);
     }
   }
 

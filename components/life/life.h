@@ -31,8 +31,8 @@ namespace life {
 // MAX_GENERATIONS ends runs that never settle (gliders circle the torus
 // forever).
 //
-// Cells that just died are drawn at a low level (afterglow): dark on today's
-// 1-bit panel, a dim trail once the canvas has grey levels (BCM).
+// Cells bloom smoothly on birth (bright flash settling to a warm mature glow)
+// and leave multi-generation phosphor tails as they die, interpolated at 60 fps.
 // The game only plays while it is drawn; hidden, it pauses.
 class Life : public PollingComponent {
  public:
@@ -53,7 +53,8 @@ class Life : public PollingComponent {
   static constexpr uint8_t TIME_HOLD_TICKS = 14;  // the digits stand ~2 s
   static constexpr uint8_t SETTLED_TICKS = 30;    // a settled board stays ~4.5 s
   static constexpr uint16_t MAX_GENERATIONS = 700;
-  static constexpr uint8_t AFTERGLOW_LEVEL = 64;
+  static constexpr uint8_t MATURE_LEVEL = 208;
+  static constexpr uint8_t BIRTH_LEVEL = 255;
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
   static constexpr uint8_t PATTERNS = 6;
 
@@ -64,7 +65,8 @@ class Life : public PollingComponent {
   uint32_t hash_() const;
 
   uint16_t cells_[N]{};
-  uint16_t dying_[N]{};
+  uint16_t born_[N]{};
+  uint16_t glow_[N][N]{};  // 8.8 fixed-point continuous perceptual phosphor (0..65280)
   uint32_t history_[HISTORY]{};
   uint8_t history_pos_{0};
   uint8_t hold_{0};     // ticks the board stands still (fresh time seed)

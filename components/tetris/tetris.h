@@ -12,18 +12,12 @@ namespace tetris {
 // with all seven tetrominoes (I O T S Z J L) and all their rotations.
 //
 // Pieces come from a shuffled bag of seven, so each piece shows up once per
-// seven. For every new piece the AI tries each rotation and column it can
-// reach (rotate at the top, slide sideways, drop straight down) and scores
-// the board it would leave: lines cleared, total height, holes, bumpiness.
-// A bit of random noise on that score makes it play well but not perfectly,
-// so the stack grows over time and games end.
-//
-// One tick per update_interval: the piece rotates or slides one step per tick
-// until it is above its target, then falls one row per tick. Full rows are
-// wiped from the middle outwards, then collapse. When a piece no longer fits
-// at the top, the board holds for a moment, sinks out row by row, and a new
-// game starts. Everything is drawn solid; no temporal dithering. While it is
-// not shown, the game pauses.
+// seven. Each shape has its own distinguishable perceptual grey shade so the
+// locked stack preserves piece identity, while the active falling piece shines
+// slightly brighter above a subtle ghost landing preview. Between update()
+// ticks, render() interpolates horizontal slides, drops, lock flashes, outward
+// glowing line-clear wipes, and game-over board sinking smoothly at 60 fps.
+// While it is not shown, the game pauses.
 class Tetris : public PollingComponent {
  public:
   void setup() override;
@@ -42,11 +36,11 @@ class Tetris : public PollingComponent {
   static constexpr uint8_t WIPE_TICKS = W / 2;  // one column pair per tick
   static constexpr uint8_t GAME_OVER_TICKS = 20;
   // Random noise added to each placement score (see score_()); higher = more
-  // mistakes, shorter games. Host simulation at 50 ms/tick: 60 = practically
-  // endless (hours), 150 = ~8 min and ~120 lines per game (2..18 min),
-  // 300 = ~2 min with few lines.
+  // mistakes, shorter games.
   static constexpr int NOISE = 150;
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
+  static constexpr uint32_t LOCK_FLASH_MS = 180;
+  static constexpr uint8_t GHOST_LEVEL = 54;
 
   enum class Phase : uint8_t { MOVE, DROP, WIPE, GAME_OVER, SINK };
 
@@ -57,7 +51,9 @@ class Tetris : public PollingComponent {
   bool fits_(uint8_t type, uint8_t rot, int px, int py) const;
   int score_(const uint16_t *rows) const;
 
-  uint16_t rows_[H]{};  // bit x = column x filled; row 0 is the top
+  uint16_t rows_[H]{};      // bit x = column x filled; row 0 is the top
+  uint8_t color_[H][W]{};   // 0 = empty, 1..7 = piece type + 1
+  uint8_t sink_bottom_[W]{};  // bottom row gliding off-screen during SINK
   uint8_t bag_[7]{};
   uint8_t bag_pos_{7};  // 7 = bag empty, reshuffle
 
@@ -65,12 +61,22 @@ class Tetris : public PollingComponent {
   uint8_t rot_{0};
   int8_t px_{0};  // top-left of the piece's bounding box
   int8_t py_{0};
+  int8_t prev_px_{0};
+  int8_t prev_py_{0};
   uint8_t target_rot_{0};
   int8_t target_x_{0};
 
   Phase phase_{Phase::MOVE};
   uint16_t full_rows_{0};  // WIPE: bit y = row y is full
   uint8_t timer_{0};       // WIPE/GAME_OVER: ticks so far
+  bool slide_interp_{false};
+  bool sink_interp_{false};
+  uint32_t last_tick_ms_{0};
+  uint32_t wipe_start_ms_{0};
+  uint32_t lock_ms_{0};
+  uint8_t lock_cells_[4]{};  // y * 16 + x of recently locked piece
+  uint8_t lock_count_{0};
+  uint8_t lock_type_{0};
   uint32_t last_render_{0};
 };
 

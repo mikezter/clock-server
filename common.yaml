@@ -19,11 +19,16 @@ substitutions:
   button_pin: GPIO4
   brightness_pin: GPIO5
   display_rotation: "90"
-  # BCM preset (4bit_30fps, 6bit_60fps, 7bit_60fps, 8bit_60fps) and redraw rate.
-  # All animations (matrix_rain, tetris, snake, life, maze, cube, lava) are
-  # timed by millis() or their own update_interval, so changing the display
-  # cadence works transparently without altering animation speeds.
-  bcm_preset: 7bit_60fps
+  # BCM preset (4bit_30fps, 6bit_60fps, 7bit_60fps, 8bit_60fps, 9bit_60fps,
+  # 10bit_60fps) and redraw rate. All animations (matrix_rain, tetris, snake,
+  # life, maze, cube, lava) are timed by millis() or their own update_interval,
+  # so changing the display cadence works transparently without altering speeds.
+  # 10bit_60fps (1024 linear levels @ ~210 Hz, LSB=4 us) is the practical max
+  # at 60 fps and gives 45 distinct dark-quarter steps once tone_curve is cie1931.
+  # Animations always draw in perceptual 0..255 space; Canvas applies tone_curve
+  # (linear | quad | cie1931). Start on quad to verify extraction, then flip to cie1931.
+  bcm_preset: 10bit_60fps
+  tone_curve: cie1931
   display_update_interval: 16ms
 
 esphome:

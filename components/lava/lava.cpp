@@ -45,8 +45,10 @@ static constexpr BlobSpec BLOBS[NUM_BLOBS] = {
 
 static constexpr uint32_t WAVE_SPEED = 1410;
 static constexpr float FIELD_SOFT_EPS = 1.25f;
-static constexpr float FIELD_LOW = 0.92f;
-static constexpr float FIELD_HIGH = 1.56f;
+static constexpr float FIELD_LOW = 0.76f;   // lush soft outer shoreline
+static constexpr float FIELD_HIGH = 1.66f;  // main glowing blob body (226)
+static constexpr float FIELD_CORE = 2.45f;  // white-hot coalescing core (255)
+static constexpr float BODY_PEAK = 226.0f;
 
 void Lava::dump_config() { ESP_LOGCONFIG(TAG, "Lava"); }
 
@@ -63,6 +65,7 @@ void Lava::render(obegraensad_panel::Canvas &canvas) {
 
   const uint32_t wave_t = phase(t, WAVE_SPEED, 0);
   const float inv_span = 1.0f / (FIELD_HIGH - FIELD_LOW);
+  const float inv_core = 1.0f / (FIELD_CORE - FIELD_HIGH);
 
   for (int y = 0; y < 16; y++) {
     const float fy = (float) y;
@@ -79,13 +82,19 @@ void Lava::render(obegraensad_panel::Canvas &canvas) {
 
       if (field <= FIELD_LOW)
         continue;
-      if (field >= FIELD_HIGH) {
+      if (field >= FIELD_CORE) {
         canvas.set(x, y, obegraensad_panel::Canvas::FULL);
+      } else if (field >= FIELD_HIGH) {
+        // Molten highlight: merging metaball bridges glow white-hot (226 -> 255).
+        const float c = (field - FIELD_HIGH) * inv_core;
+        const float sc = c * c * (3.0f - 2.0f * c);
+        const uint8_t level = (uint8_t) (BODY_PEAK + sc * (255.0f - BODY_PEAK) + 0.5f);
+        canvas.set(x, y, level);
       } else {
         const float u = (field - FIELD_LOW) * inv_span;
-        // Smoothstep with slight perceptual bias so outer halo stays soft.
+        // Smoothstep shoreline drifting cleanly through deep dark grey levels.
         const float s = u * u * (3.0f - 2.0f * u);
-        const uint8_t level = (uint8_t) (s * 255.0f + 0.5f);
+        const uint8_t level = (uint8_t) (s * BODY_PEAK + 0.5f);
         if (level > 0)
           canvas.set(x, y, level);
       }

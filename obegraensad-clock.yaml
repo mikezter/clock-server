@@ -158,6 +158,7 @@ display:
     spi_frequency: 8MHz
     bcm: true
     bcm_preset: ${bcm_preset}
+    tone_curve: ${tone_curve}
     oe_pin: ${brightness_pin}
     update_interval: ${display_update_interval}
     # Everything lands in the panel's logical canvas: the clock via the font,

@@ -152,8 +152,8 @@ void ObegraensadPanel::dump_config() {
     const uint32_t period_us =
         ((1u << Canvas::PLANES) - 1u) * this->bcm_lsb_us_ + Canvas::PLANES * (BCM_SETTLE_US + BCM_SHIFT_US);
     const uint32_t hz = period_us > 0 ? (1000000u + period_us / 2u) / period_us : 0u;
-    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz)", Canvas::PLANES,
-                  1 << Canvas::PLANES, this->oe_pin_, this->bcm_lsb_us_, hz);
+    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz, curve=%s)", Canvas::PLANES,
+                  1 << Canvas::PLANES, this->oe_pin_, this->bcm_lsb_us_, hz, tone_curve_name(Canvas::CURVE));
   } else {
     ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
   }

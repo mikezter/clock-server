@@ -38,12 +38,6 @@ static inline uint8_t lerp_u8(uint8_t a, uint8_t b, uint32_t t256) {
   return (uint8_t) ((a * (256u - t256) + b * t256 + 128u) >> 8);
 }
 
-uint8_t Maze::perc_to_bcm_(uint32_t perc) {
-  if (perc >= 255)
-    return 255;
-  return (uint8_t) ((perc * perc + 127u) / 255u);
-}
-
 uint8_t Maze::pulse_wave_(uint32_t t_ms, uint32_t period_ms) {
   const uint32_t half = period_ms / 2;
   const uint32_t pos = t_ms % period_ms;
@@ -392,14 +386,14 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         if (age >= tail_dur)
           continue;
         const uint32_t rem = 256u - (age * 256u) / tail_dur;
-        const uint8_t lvl = lerp_u8(0, 160, (rem * rem) >> 8);
+        const uint8_t lvl = lerp_u8(0, 202, rem);
         this->draw_cell_(canvas, c, lvl);
       }
 
       // Briefly flash a newly broken wall as it dissolves.
       if (this->opened_a_ >= 0 && now - this->opened_ms_ < 190) {
         const uint32_t rem = 256u - ((now - this->opened_ms_) * 256u) / 190u;
-        const uint8_t lvl = perc_to_bcm_((rem * 210u) >> 8);
+        const uint8_t lvl = (uint8_t) ((rem * 210u) >> 8);
         this->draw_passage_(canvas, this->opened_a_, this->opened_b_, lvl);
       }
 
@@ -407,13 +401,13 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
       if (this->sp_ > 0) {
         const uint32_t u = ((now - this->step_ms_) * 256u) / this->step_dur_;
         const uint32_t s = smooth256(u);
-        const uint8_t peak = this->backtracking_ ? 165 : 255;
-        const uint8_t prev_lvl = lerp_u8(peak, 110, s);
-        const uint8_t curr_lvl = lerp_u8(90, peak, s);
+        const uint8_t peak = this->backtracking_ ? 205 : 255;
+        const uint8_t prev_lvl = lerp_u8(peak, 167, s);
+        const uint8_t curr_lvl = lerp_u8(151, peak, s);
         if (this->prev_head_ >= 0 && this->prev_head_ != this->curr_head_) {
           this->draw_cell_(canvas, this->prev_head_, prev_lvl);
           this->draw_passage_(canvas, this->prev_head_, this->curr_head_,
-                              lerp_u8(130, peak, s < 128 ? s * 2 : (256 - s) * 2));
+                              lerp_u8(182, peak, s < 128 ? s * 2 : (256 - s) * 2));
         }
         this->draw_cell_(canvas, this->curr_head_, curr_lvl);
       }
@@ -430,15 +424,15 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         if (age >= tail_dur)
           continue;
         const uint32_t rem = 256u - (age * 256u) / tail_dur;
-        this->draw_cell_(canvas, c, lerp_u8(0, 160, (rem * rem) >> 8));
+        this->draw_cell_(canvas, c, lerp_u8(0, 202, rem));
       }
       // Softly breathe Start and Goal to frame the puzzle.
       const uint8_t w = pulse_wave_(now - this->phase_ms_, 720);
-      const uint8_t marker = perc_to_bcm_(lerp_u8(95, 245, w));
+      const uint8_t marker = lerp_u8(95, 245, w);
       this->draw_cell_(canvas, 0, marker);
-      this->draw_entrance_(canvas, perc_to_bcm_(lerp_u8(60, 180, w)));
+      this->draw_entrance_(canvas, lerp_u8(60, 180, w));
       this->draw_cell_(canvas, goal, marker);
-      this->draw_exit_(canvas, perc_to_bcm_(lerp_u8(60, 180, w)));
+      this->draw_exit_(canvas, lerp_u8(60, 180, w));
       break;
     }
 
@@ -459,10 +453,10 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         if (this->parent_[c] != NO_PARENT) {
           uint8_t plvl;
           if (age < 85) {
-            plvl = lerp_u8(0, 235, smooth256((age * 256u) / 85u));
+            plvl = lerp_u8(0, 245, smooth256((age * 256u) / 85u));
           } else if (age < 520) {
             const uint32_t d = ((age - 85) * 256u) / 435u;
-            plvl = lerp_u8(235, VISITED_LEVEL, smooth256(d));
+            plvl = lerp_u8(245, VISITED_LEVEL, smooth256(d));
           } else {
             plvl = VISITED_LEVEL;
           }
@@ -496,15 +490,15 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
       if (this->phase_ == Phase::FLOOD) {
         if (this->flood_ms_[goal] == 0) {
           const uint8_t w = pulse_wave_(now - this->phase_ms_, 840);
-          this->draw_cell_(canvas, goal, perc_to_bcm_(lerp_u8(100, 230, w)));
-          this->draw_exit_(canvas, perc_to_bcm_(lerp_u8(60, 160, w)));
+          this->draw_cell_(canvas, goal, lerp_u8(100, 230, w));
+          this->draw_exit_(canvas, lerp_u8(60, 160, w));
         } else {
-          this->draw_cell_(canvas, goal, 175);
-          this->draw_exit_(canvas, 115);
+          this->draw_cell_(canvas, goal, 211);
+          this->draw_exit_(canvas, 171);
         }
       } else {
-        this->draw_cell_(canvas, goal, lerp_u8(255, 170, recede256));
-        this->draw_exit_(canvas, lerp_u8(220, 110, recede256));
+        this->draw_cell_(canvas, goal, lerp_u8(255, 208, recede256));
+        this->draw_exit_(canvas, lerp_u8(237, 167, recede256));
       }
       break;
     }
@@ -529,7 +523,7 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         const int curr = this->path_[this->trace_idx_];
         const uint8_t pass_lvl = lerp_u8(0, 255, s < 160 ? (s * 256u) / 160u : 256u);
         const uint8_t head_lvl = lerp_u8(0, 255, s > 64 ? ((s - 64u) * 256u) / 192u : 0u);
-        this->draw_cell_(canvas, prev, lerp_u8(245, PATH_LEVEL, s));
+        this->draw_cell_(canvas, prev, lerp_u8(250, PATH_LEVEL, s));
         this->draw_passage_(canvas, prev, curr, pass_lvl);
         this->draw_cell_(canvas, curr, head_lvl);
         if (this->trace_idx_ == this->path_len_ - 1)
@@ -551,10 +545,10 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
         if (dist < 0)
           dist = -dist;
         if (dist >= 40)
-          return 175;
+          return 211;
         const uint32_t falloff = (uint32_t) (40 - dist);
-        const uint32_t boost = (80u * falloff * falloff) / (40u * 40u);
-        return clamp_u8(175 + (int) boost);
+        const uint32_t boost = (44u * falloff * falloff) / (40u * 40u);
+        return clamp_u8(211 + (int) boost);
       };
 
       this->draw_entrance_(canvas, shimmer_at(-8));
@@ -565,16 +559,15 @@ void Maze::render(obegraensad_panel::Canvas &canvas) {
       }
       this->draw_exit_(canvas, shimmer_at(len * 16 - 8));
 
-      // Smooth quadratic fade-out in FADE phase.
+      // Smooth perceptual fade-out in FADE phase (Canvas applies the panel tone curve).
       if (this->phase_ == Phase::FADE) {
         const uint32_t u = ((now - this->phase_ms_) * 256u) / 700u;
         const uint32_t rem = u >= 256 ? 0 : 256u - u;
-        const uint32_t scale = (rem * rem) >> 8;
         for (int y = 0; y < 16; y++) {
           for (int x = 0; x < 16; x++) {
             const uint8_t v = canvas.get(x, y);
             if (v > 0)
-              canvas.set(x, y, (uint8_t) ((v * scale + 128u) >> 8));
+              canvas.set(x, y, (uint8_t) ((v * rem + 128u) >> 8));
           }
         }
       }

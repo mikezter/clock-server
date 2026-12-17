@@ -18,16 +18,25 @@ CONF_OE_PIN = "oe_pin"
 CONF_BCM_PRESET = "bcm_preset"
 CONF_BCM_PLANES = "bcm_planes"
 CONF_BCM_LSB_US = "bcm_lsb_us"
+CONF_TONE_CURVE = "tone_curve"
+
+TONE_CURVES = {
+    "linear": 0,
+    "quad": 1,
+    "cie1931": 2,
+}
 
 # Safe, hardware-validated BCM presets: (planes, lsb_us, recommended_update_ms).
 # Dead time per plane is 68 us (30 us settle + 38 us 8 MHz HSPI shift); planes
 # with 2..9 us ON-time use inline cycle-counted roll-up inside LATCH_AND_SHOW,
 # allowing custom bcm_lsb_us down to 4 us (2x dimming headroom above 2 us floor).
 BCM_PRESETS = {
-    "4bit_30fps": (4, 320, 33),   # 16 levels,  ~197 Hz BCM, full-plane to 3.0%
-    "6bit_60fps": (6, 72, 16),    # 64 levels,  ~202 Hz BCM, full-plane to 3.0%
-    "7bit_60fps": (7, 36, 16),    # 128 levels, ~198 Hz BCM, full-plane to 5.6% (6-bit @ 3%)
-    "8bit_60fps": (8, 20, 16),    # 256 levels, ~177 Hz BCM, full-plane to 10% (6-bit @ 3%)
+    "4bit_30fps": (4, 320, 33),    # 16 levels,    ~197 Hz BCM, full-plane to 3.0%
+    "6bit_60fps": (6, 72, 16),     # 64 levels,    ~202 Hz BCM, full-plane to 3.0%
+    "7bit_60fps": (7, 36, 16),     # 128 levels,   ~198 Hz BCM, full-plane to 5.6% (6-bit @ 3%)
+    "8bit_60fps": (8, 20, 16),     # 256 levels,   ~177 Hz BCM, full-plane to 10% (6-bit @ 3%)
+    "9bit_60fps": (9, 8, 16),      # 512 levels,   ~213 Hz BCM, full-plane to 25% (6-bit @ 3%)
+    "10bit_60fps": (10, 4, 16),    # 1024 levels,  ~210 Hz BCM, full-plane to 50% (9b @ 25%, 6b @ 3%)
 }
 BCM_DEAD_US = 68
 BCM_MIN_LSB_US = 4
@@ -153,11 +162,16 @@ CONFIG_SCHEMA = cv.All(
             # Hardware Timer1 Binary Code Modulation (grey levels + dimming on oe_pin).
             cv.Optional(CONF_BCM, default=False): cv.boolean,
             cv.Optional(CONF_OE_PIN): _gpio_number,
-            cv.Optional(CONF_BCM_PRESET, default="7bit_60fps"): cv.one_of(
+            cv.Optional(CONF_BCM_PRESET, default="10bit_60fps"): cv.one_of(
                 *BCM_PRESETS.keys(), lower=True
             ),
-            cv.Optional(CONF_BCM_PLANES): cv.int_range(min=1, max=8),
+            cv.Optional(CONF_BCM_PLANES): cv.int_range(min=1, max=10),
             cv.Optional(CONF_BCM_LSB_US): cv.int_range(min=BCM_MIN_LSB_US, max=2000),
+            # Per-pixel perceptual -> linear BCM transfer curve (linear | quad | cie1931).
+            # Animations draw purely in perceptual 0..255 space; Canvas applies this curve.
+            cv.Optional(CONF_TONE_CURVE, default="quad"): cv.one_of(
+                *TONE_CURVES.keys(), lower=True
+            ),
         }
     ).extend(cv.polling_component_schema("200ms")),
     cv.has_at_most_one_key(CONF_PAGES, CONF_LAMBDA),
@@ -187,6 +201,7 @@ async def to_code(config):
     if config[CONF_BCM]:
         cg.add_define("OBEGRAENSAD_BCM_PLANES", config[CONF_BCM_PLANES])
         cg.add(var.set_bcm_lsb_us(config[CONF_BCM_LSB_US]))
+    cg.add_define("OBEGRAENSAD_TONE_CURVE", TONE_CURVES[config[CONF_TONE_CURVE]])
 
     if CONF_LAMBDA in config:
         lambda_ = await cg.process_lambda(

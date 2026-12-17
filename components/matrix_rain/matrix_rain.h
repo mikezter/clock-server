@@ -13,24 +13,20 @@
 namespace esphome {
 namespace matrix_rain {
 
-// Matrix code rain for a 16x16 binary (on/off) display.
+// Matrix digital rain for the 16x16 BCM display, inspired by classic CRT
+// phosphor rain and parallax depth effects.
 //
-// Unlike a plain "falling line", the drops behave like the film: a drop's
-// head writes a glyph into every cell it passes, and the glyph stays where it
-// was written while the head moves on. Each cell then fades on its own and
-// disappears at a random moment, so the trail behind a head dissolves
-// irregularly instead of being cut off at a fixed length. A few glyphs mutate
-// all the time (they flicker in and out), the rain swells and calms down in
-// slow waves, and every drop has its own speed and trail length.
+// Drops fall across three parallax depth layers (fast white-hot foreground,
+// medium midground, slow dim background) with continuous 8.8 fixed-point
+// sub-pixel head gliding at 60 fps. Each cell a drop passes inherits a
+// continuous phosphor level, an organic decay rate, and a shimmering glyph
+// texture that occasionally mutates/sparkles as it fades through deep dark
+// grey levels.
 //
 // With a time source, the current time (HH over MM, 3x5 digits) crystallises
-// out of the rain every 30 s: fast "writer" drops run down the digit columns;
-// the digit pixels they pass stay lit for 10 s while the cells between them
-// are wiped dark, then the digits dissolve back into the rain.
-//
-// Everything is timed by millis(), not by frames, and there is no temporal
-// dithering: a pixel is either on or off for as long as it is meant to be, so
-// nothing flickers at the frame rate.
+// out of the rain every 30 s: fast foreground writer drops scan down the digit
+// columns; digit pixels bloom and gently breathe while the plate around them
+// fades dark, then the digits dissolve organically back into the rain.
 class MatrixRain : public Component {
  public:
 #ifdef USE_TIME
@@ -54,28 +50,33 @@ class MatrixRain : public Component {
 
   struct Drop {
     bool active;
+    bool writer;
     int8_t x;
-    int8_t y;        // row of the head; negative = still above the top
-    uint8_t level;   // brightness written into each cell (sets the trail length)
-    uint8_t period;  // ms per row
-    uint32_t last;   // time of the last step
+    int8_t last_row;     // last integer row written into level_[]
+    int16_t y_fp;        // 8.8 fixed-point vertical head position (can start < 0)
+    uint16_t speed;      // y_fp units per second (256 = 1 row/s)
+    uint8_t head_peak;   // leading-head perceptual peak (depth-dependent)
+    uint8_t trail_peak;  // body perceptual peak handed off to the cell
+    uint8_t decay_rate;  // base phosphor decay rate (level_ units per ms)
   };
 
   void reset_(uint32_t now);
-  void step_drops_(uint32_t now);
-  void fade_();
-  void spawn_rain_();
+  void step_drops_(uint32_t dt_ms);
+  void decay_and_shimmer_(uint32_t dt_ms, uint32_t now);
+  void spawn_rain_(uint32_t now);
   void update_reveal_(uint32_t now);
-  bool spawn_(int x, int y, uint8_t period, uint8_t level, uint32_t now);
-  void write_cell_(int x, int y, uint8_t level);
+  bool spawn_(int x, int start_row, uint16_t speed, uint8_t head_peak, uint8_t trail_peak, uint8_t decay_rate,
+              bool writer);
+  void write_cell_(int x, int y, const Drop &d);
   uint32_t rand_();
   bool held_(int x, int y) const { return (this->hold_[y] >> x) & 1; }
 
-  // Per cell: glyph strength, which only ever fades, and the strength below
-  // which the glyph is no longer drawn. A random threshold per cell makes the
-  // trail dissolve pixel by pixel; 255 = a gap in the glyph, never drawn.
-  uint8_t level_[SIZE][SIZE]{};
-  uint8_t cut_[SIZE][SIZE]{};
+  // Per-cell continuous 8.8 fixed-point phosphor strength (0..65280), decay
+  // rate (units/ms), and glyph shimmer multiplier (0..255, smoothly modulated).
+  uint16_t level_[SIZE][SIZE]{};
+  uint8_t decay_[SIZE][SIZE]{};
+  uint8_t shimmer_[SIZE][SIZE]{};
+
   // Time reveal, one bit per cell (bit x of row y): the digit pixels, the
   // plate around them that drops wipe dark, and the digit pixels already
   // written and now held lit.
@@ -89,8 +90,8 @@ class MatrixRain : public Component {
   bool running_{false};
   uint32_t start_{0};
   uint32_t last_draw_{0};
-  uint32_t last_fade_{0};
   uint32_t last_spawn_{0};
+  uint32_t last_mut_{0};
   uint32_t rng_{0x2545F491};
 
 #ifdef USE_TIME
