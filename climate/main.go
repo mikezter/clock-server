@@ -336,6 +336,29 @@ func call(method, path string, body any) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+// parseDrawing turns the answer of GET /custom (16 rows and, for a drawing with
+// greys, a line with its levels) into the body for POST /custom, nil if it is
+// neither.
+func parseDrawing(s string) map[string]any {
+	f := strings.Fields(s)
+	if len(f) != 16 && len(f) != 17 {
+		return nil
+	}
+	rows := make([]int, 16)
+	for i := range rows {
+		v, err := strconv.Atoi(f[i])
+		if err != nil {
+			return nil
+		}
+		rows[i] = v
+	}
+	d := map[string]any{"rows": rows}
+	if len(f) == 17 {
+		d["grey"] = f[16]
+	}
+	return d
+}
+
 // show cycles through the frames from src on the panel for showFor, then
 // restores what was there. False if nothing could be shown.
 func show(src func() []namedFrame) bool {
@@ -345,13 +368,10 @@ func show(src func() []namedFrame) bool {
 		return false
 	}
 	// The drawing slot is shared: keep the user's drawing if it is on screen.
-	var drawing []int
+	var drawing map[string]any
 	if strings.HasPrefix(prev, "12") {
 		if s, err := call("GET", "/custom", nil); err == nil {
-			for _, f := range strings.Fields(s) {
-				v, _ := strconv.Atoi(f)
-				drawing = append(drawing, v)
-			}
+			drawing = parseDrawing(s)
 		}
 	}
 
@@ -388,8 +408,8 @@ func show(src func() []namedFrame) bool {
 	switch {
 	case prev == "0":
 		_, err = call("POST", "/reset", nil)
-	case len(drawing) == 16:
-		_, err = call("POST", "/custom", map[string]any{"rows": drawing})
+	case drawing != nil:
+		_, err = call("POST", "/custom", drawing)
 	case strings.HasPrefix(prev, "12"): // drawing could not be saved
 		_, err = call("POST", "/reset", nil)
 	default:

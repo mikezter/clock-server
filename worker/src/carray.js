@@ -4,8 +4,9 @@
 // Accepts any number of arrays, with or without declaration around them:
 //   Image16x16 IMG_X = { 0x0000, ... };      16 words, bit 15 = leftmost pixel
 //   const uint8_t x[32] PROGMEM = { ... };   32 bytes, two per row, left one first
-//   0x0000, 0x0FF0, ...                      just the 16 numbers
-// Returns [{ name, rows }] or, for an array of numbers that does not fit, [{ name, error }].
+//   const uint8_t x[256] = { ... };          one byte per pixel, 0 = off, 255 = white
+//   0x0000, 0x0FF0, ...                      just the numbers
+// Returns [{ name, rows, grey? }] (see levels.js) or, for an array of numbers that does not fit, [{ name, error }].
 export function parseCArrays(text) {
   const src = text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, " ");
   const number = /^(0x[\da-f]+|0b[01]+|\d+)[ul]*$/i;
@@ -19,7 +20,12 @@ export function parseCArrays(text) {
       found.push({ name, rows: v });
     } else if (v.length === 32 && v.every((n) => n <= 0xff)) {
       found.push({ name, rows: Array.from({ length: 16 }, (_, r) => (v[2 * r] << 8) | v[2 * r + 1]) });
-    } else if (v.length === 16 || v.length === 32) {
+    } else if (v.length === 256 && v.every((n) => n <= 0xff)) {
+      const rows = Array.from({ length: 16 }, (_, r) =>
+        v.slice(16 * r, 16 * r + 16).reduce((word, n, c) => (n >= 128 ? word | (1 << (15 - c)) : word), 0));
+      const bw = v.every((n) => n === 0 || n === 255);
+      found.push(bw ? { name, rows } : { name, rows, grey: v.map((n) => n.toString(16).padStart(2, "0")).join("") });
+    } else if (v.length === 16 || v.length === 32 || v.length === 256) {
       found.push({ name, error: "value too large" });
     } else {
       found.push({ name, error: v.length + " values instead of 16" });

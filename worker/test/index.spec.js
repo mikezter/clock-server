@@ -170,6 +170,31 @@ describe("clock-server", () => {
 		expect((await post("/gallery/items", { id: a.id, name: "Tea", icon: "🍵", rows })).status).toBe(404);
 	});
 
+	const GREY = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0")).join("");
+
+	it("a drawing with greys has its levels as a 17th line, until the next one without", async () => {
+		const rows = new Array(16).fill(255);
+		expect(await (await post("/custom", { rows, grey: GREY })).json()).toEqual({ ok: true, grey: true });
+		expect(await text("/img/12")).toBe([...rows, GREY].join("\n"));
+		expect(await text("/custom")).toBe(await text("/img/12"));
+		expect(await (await post("/custom", { rows })).json()).toEqual({ ok: true });
+		expect(await text("/img/12")).toBe(rows.join("\n"));
+		for (const grey of ["", "00", 5, null, "g".repeat(512), GREY + "\n"]) {
+			expect((await post("/custom", { rows, grey })).status).toBe(400);
+			expect((await post("/gallery/items", { name: "X", icon: "☕", rows, grey })).status).toBe(400);
+		}
+	});
+
+	it("gallery: keeps greys, overwriting without greys drops them", async () => {
+		const item = { name: "Grey", icon: "☕", rows: new Array(16).fill(255) };
+		const a = await (await post("/gallery/items", { ...item, grey: GREY })).json();
+		const load = async () => (await SELF.fetch(BASE + "/gallery/items/" + a.id)).json();
+		expect(a.grey).toBe(GREY);
+		expect((await load()).grey).toBe(GREY);
+		await post("/gallery/items", { ...item, id: a.id });
+		expect(await load()).not.toHaveProperty("grey");
+	});
+
 	it("gallery: rejects bad entries", async () => {
 		const good = { name: "X", icon: "☕", rows: new Array(16).fill(0) };
 		for (const bad of [{ name: " " }, { name: "x".repeat(41) }, { icon: "" }, { icon: 5 }, { rows: [1] }, { id: 7 }]) {
@@ -214,6 +239,11 @@ describe("clock-server", () => {
 		const bytes = rows.flatMap((v) => [v >> 8, v & 255]);
 		const two = `/* {1} */ const uint8_t a[32] PROGMEM = {${bytes}}; // x\nstatic const uint16_t b[16] = {{ ${rows}, }};`;
 		expect(parseCArrays(two)).toEqual([{ name: "a", rows }, { name: "b", rows }]);
+		const grey = Array.from({ length: 256 }, (_, i) => i);
+		expect(parseCArrays(`const uint8_t g[256] = {${grey}};`)).toEqual([{ name: "g", rows: [...Array(8).fill(0), ...Array(8).fill(0xffff)], grey: GREY }]);
+		const bw = rows.flatMap((w) => Array.from({ length: 16 }, (_, c) => ((w >> (15 - c)) & 1) * 255));
+		expect(parseCArrays(`{${bw}}`)).toEqual([{ name: "", rows }]);
+		expect(parseCArrays(`{${grey.with(0, 256)}}`)).toEqual([{ name: "", error: "value too large" }]);
 		expect(parseCArrays("int c[3] = {1, 2, 3};")).toEqual([{ name: "c", error: "3 values instead of 16" }]);
 		expect(parseCArrays("void f() { return; }")).toEqual([]);
 		expect(parseCArrays("hello")).toEqual([]);

@@ -114,9 +114,11 @@ static inline void parse_state(const std::string &body, int &image, int &revisio
   transition = (int) strtol(end, nullptr, 10);
 }
 
-// GET /img/<id> body: 16 newline-separated rows (decimal, MSB = leftmost pixel).
-// False unless all 16 are there.
-static inline bool parse_rows(const std::string &body, uint16_t *rows) {
+// GET /img/<id> body into 256 levels (0..255, row by row): 16 newline-separated
+// rows (decimal, MSB = leftmost pixel, lit = 255), optionally followed by a line
+// of 512 hex digits, two per pixel: then those are the levels. False unless all
+// of it is there; `levels` may be partly written then.
+static inline bool parse_image(const std::string &body, uint8_t *levels) {
   const char *p = body.c_str();
   for (int i = 0; i < 16; i++) {
     while (*p == '\n' || *p == '\r' || *p == ' ')
@@ -125,10 +127,23 @@ static inline bool parse_rows(const std::string &body, uint16_t *rows) {
     const unsigned long v = strtoul(p, &end, 10);
     if (end == p || v > 0xFFFF)
       return false;
-    rows[i] = (uint16_t) v;
+    for (int x = 0; x < 16; x++)
+      levels[i * 16 + x] = (v >> (15 - x)) & 1 ? 255 : 0;
     p = end;
   }
-  return true;
+  while (isspace((unsigned char) *p))
+    p++;
+  if (*p == '\0')
+    return true;
+  for (int i = 0; i < 512; i++, p++) {
+    if (!isxdigit((unsigned char) *p))
+      return false;
+    const uint8_t digit = *p <= '9' ? *p - '0' : (*p | 0x20) - 'a' + 10;
+    levels[i / 2] = (uint8_t) (levels[i / 2] << 4 | digit);
+  }
+  while (isspace((unsigned char) *p))
+    p++;
+  return *p == '\0';
 }
 
 }  // namespace worker_sync

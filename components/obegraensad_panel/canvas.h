@@ -123,6 +123,12 @@ struct Canvas {
     for (int p = 0; p < PLANES; p++)
       memcpy(this->plane[p], rows, sizeof(this->plane[p]));
   }
+
+  // A grey bitmap: 256 perceptual levels (0..255), row by row.
+  void load_levels(const uint8_t *levels) {
+    for (int i = 0; i < SIZE * SIZE; i++)
+      this->set(i % SIZE, i / SIZE, levels[i]);
+  }
 };
 
 }  // namespace obegraensad_panel

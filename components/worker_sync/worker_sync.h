@@ -54,8 +54,9 @@ class WorkerSync : public Component {
   bool showing() const { return this->showing_; }
   // The image id while showing() (animations and bitmaps alike).
   int image() const { return this->image_; }
-  // The current bitmap (16 rows, MSB = leftmost) when image() is a bitmap.
-  const uint16_t *rows() const { return this->rows_; }
+  // The current bitmap when image() is one: 16 rows of 16 levels (0..255,
+  // perceived brightness), for the panel's set_bitmap().
+  const uint8_t *rows() const { return this->levels_; }
   // Revision of the loaded bitmap (changes for the drawing 12 and the weather 16; 0 otherwise).
   int revision() const { return this->loaded_rev_; }
   // A key that changes whenever the picture's source changes (0 = clock);
@@ -100,7 +101,7 @@ class WorkerSync : public Component {
   // Shown
   bool showing_{false};
   int image_{0};
-  uint16_t rows_[16]{};
+  uint8_t levels_[256]{};
   int loaded_id_{0};
   int loaded_rev_{-1};
   uint8_t transition_{0};

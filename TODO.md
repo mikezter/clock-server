@@ -15,4 +15,3 @@ Open hardware and firmware tasks. The product idea is in [VISION.md](VISION.md),
 ## Features
 
 - **Live video over UDP.** A grey frame is 256 bytes, one packet, 15 KB/s at 60 fps. Receive it like `components/game_input/` (lwIP callback copies, `loop()` does the rest) and fall back to the clock after 2–3 s without packets. [DDP](http://www.3waylabs.com/ddp/) on port 4048 would work with xLights and LedFx. Needs a small sender script (ffmpeg to 16×16 grey; mind the 2:3 LED spacing).
-- **Grey images from the Worker.** Bitmaps are still 1 bit per pixel. Needs a versioned format at `/img/<id>` and a level picker in the pixel editor.

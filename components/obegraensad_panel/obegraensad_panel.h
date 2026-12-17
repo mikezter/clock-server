@@ -62,8 +62,10 @@ class ObegraensadPanel : public display::DisplayBuffer {
   // The logical picture of the frame being drawn; the display lambda hands it
   // to the animations (render(Canvas &)).
   Canvas &canvas() { return this->screen_; }
-  // A Worker bitmap (16 rows, MSB = leftmost pixel, GET /img/<id>).
+  // A 1-bit bitmap (16 rows, MSB = leftmost pixel).
   void set_bitmap(const uint16_t *rows) { this->screen_.load_rows(rows); }
+  // A grey bitmap (256 levels 0..255, row by row), e.g. the Worker's.
+  void set_bitmap(const uint8_t *levels) { this->screen_.load_levels(levels); }
   // Name what this frame shows (e.g. the image id, 0 = clock). When it
   // differs from the previous frame's, a transition starts from the picture
   // that was on the panel. The first call only records it. `transition` is

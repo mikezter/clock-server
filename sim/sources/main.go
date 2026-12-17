@@ -125,6 +125,9 @@ func fetchImg(id int, base string) []uint16 {
 		cli.Die("/img/%d: %s", id, resp.Status)
 	}
 	fields := strings.Fields(string(body))
+	if len(fields) == cli.Size+1 {
+		fields = fields[:cli.Size] // the levels of a grey drawing; the simulator's bitmaps are 1 bit
+	}
 	if len(fields) != cli.Size {
 		cli.Die("/img/%d returned %d rows", id, len(fields))
 	}

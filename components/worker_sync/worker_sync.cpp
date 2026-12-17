@@ -315,9 +315,9 @@ void WorkerSync::on_state_(const std::string &body) {
 }
 
 void WorkerSync::on_image_(const std::string &body) {
-  uint16_t rows[16];
-  if (!parse_rows(body, rows)) {
-    ESP_LOGW(TAG, "/img/%d: not 16 rows", this->wanted_id_);
+  uint8_t levels[256];
+  if (!parse_image(body, levels)) {
+    ESP_LOGW(TAG, "/img/%d: not a bitmap", this->wanted_id_);
     if (++this->fetch_tries_ < IMAGE_TRIES) {
       this->next_fetch_ = millis() + RETRY_MS;
     } else {
@@ -325,7 +325,7 @@ void WorkerSync::on_image_(const std::string &body) {
     }
     return;
   }
-  memcpy(this->rows_, rows, sizeof(this->rows_));
+  memcpy(this->levels_, levels, sizeof(this->levels_));
   this->loaded_id_ = this->wanted_id_;
   this->loaded_rev_ = this->wanted_rev_;
   this->image_ = this->wanted_id_;

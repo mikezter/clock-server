@@ -1,6 +1,8 @@
 // GET /gallery: the drawings saved in the pixel editor (Durable Object, see
 // saveGalleryItem() in index.js), laid out like the weather icons page.
 // Tap a card to put it on the panel (as the free drawing, image 12).
+import { levelsOf, light } from "./levels";
+
 export const GALLERY_PAGE = `<!doctype html>
 <html lang="en">
 <head>
@@ -17,7 +19,7 @@ export const GALLERY_PAGE = `<!doctype html>
 <title>Obegränsad Gallery</title>
 <style>
   :root { --bg:#0e1116; --card:#171c24; --line:#262e3a; --txt:#e6edf3;
-          --muted:#8b97a7; --accent:#ffffff; --on:#ffffff; --off:#1b2230;
+          --muted:#8b97a7; --accent:#ffffff; --off:#1b2230;
           --cell:7px; }
   * { box-sizing:border-box; }
   html, body { background:var(--bg); }
@@ -52,7 +54,6 @@ export const GALLERY_PAGE = `<!doctype html>
            padding:calc(var(--cell) * 0.5);
            background:#000; border-radius:6px; }
   .px { background:var(--off); border-radius:1px; }
-  .px.on { background:var(--on); box-shadow:0 0 calc(var(--cell) * 0.33) rgba(255,255,255,0.85); }
   .lbl { font-size:14px; overflow-wrap:anywhere; }
   .empty { color:var(--muted); font-size:14px; margin:40px 0; text-align:center; }
   .empty a { color:var(--txt); }
@@ -70,6 +71,11 @@ export const GALLERY_PAGE = `<!doctype html>
   <div id="status" role="status"></div>
 
 <script>
+  // Wrangler may wrap functions in __name() when bundling; the page needs a stand-in.
+  const __name = f => f;
+  const levelsOf = ${levelsOf};
+  const light = ${light};
+
   // The transition chosen on the control page (stored there in localStorage).
   function transition() {
     try {
@@ -82,13 +88,13 @@ export const GALLERY_PAGE = `<!doctype html>
   }
 
   const status = document.getElementById("status");
-  async function send(rows, label) {
+  async function send({ rows, grey }, label) {
     status.textContent = "Sending " + label + "…";
     try {
       const r = await fetch("/custom", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows, transition: transition() }),
+        body: JSON.stringify({ rows, grey, transition: transition() }),
       });
       status.textContent = r.ok ? label + " is on the panel ✓" : "Error " + r.status;
     } catch (e) {
@@ -113,15 +119,16 @@ export const GALLERY_PAGE = `<!doctype html>
     show.className = "show";
     const p = document.createElement("div");
     p.className = "panel";
-    for (let r = 0; r < 16; r++) for (let c = 0; c < 16; c++) {
+    for (const v of levelsOf(item)) {
       const d = document.createElement("div");
-      d.className = "px" + (item.rows[r] & (1 << (15 - c)) ? " on" : "");
+      d.className = "px";
+      light(d, v);
       p.appendChild(d);
     }
     const l = document.createElement("div");
     l.className = "lbl"; l.textContent = item.icon + " " + item.name;
     show.append(p, l);
-    show.onclick = () => send(item.rows, item.name);
+    show.onclick = () => send(item, item.name);
 
     const acts = document.createElement("div");
     acts.className = "acts";

@@ -52,7 +52,7 @@ Image ids, as returned by the Worker's `GET /state`:
 | 18–22 | Breakout, Pong (1P/2P), Cave Flyer, Space Invaders, 2048 (playable via BT DS4, 5 s AI takeover) | firmware (`components/breakout/`, `pong/`, `cave_flyer/`, `invaders/`, `game_2048/`) |
 | 17 | Lava | firmware (`components/lava/`) |
 
-Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; images 12 and 16 are refetched when their revision changes.
+Bitmaps are fetched on demand from `GET /img/<id>` (16 lines, one `uint16_t` per row, MSB = leftmost pixel; a drawing with greys adds a line with 256 levels). New library images therefore only need a Worker deploy, no reflash. The panel keeps only the current bitmap in RAM; images 12 and 16 are refetched when their revision changes.
 
 Images expire on the Worker (TTL), then the panel goes back to the clock.
 
@@ -128,7 +128,7 @@ Set the brightness with `id(panel).set_brightness(0..1)`. `obegraensad-simple.ya
 `worker/` is the Cloudflare Worker `clock-server` (runs on Workers Free):
 
 - `GET /`: control page (buttons for the library images, the animations and back to clock; images show for 60 s). Above them the transition: random, dissolve, wipe, fall or dip, wipe and fall in four directions, the arrow shows where the new picture moves (remembered in the browser; the pixel editor uses it too)
-- `GET /draw`: 16×16 pixel editor with the panel's real aspect ratio. "Save" stores the drawing with a name and an icon in the gallery; C arrays can be copied out and pasted in (several at once too)
+- `GET /draw`: 16×16 pixel editor with the panel's real aspect ratio and 16 grey levels to paint with. "Save" stores the drawing with a name and an icon in the gallery; C arrays can be copied out and pasted in (several at once too)
 - `GET /gallery`: the saved drawings; tap one to show it, or edit or delete it
 - `POST /set` `{img, ttl, transition?}`, `POST /reset`, `GET /state`, `GET /img/<id>`, `GET|POST /custom`
 - Transition code: `kind * 4 + direction`, 0 = random; kinds 1 dissolve, 2 wipe, 3 fall, 4 dip; directions (where the new picture comes from) 0 left, 1 top, 2 right, 3 bottom. `/state` then answers `"<img> <rev> <transition>"` (rev 0 except for 12); the way back to the clock is random

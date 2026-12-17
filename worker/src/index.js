@@ -17,6 +17,7 @@ import { WEATHER_PAGE } from "./WEATHER_PAGE";
 import { GALLERY_PAGE } from "./GALLERY_PAGE";
 import EMOJI from "./emoji.json";
 import { IMAGES } from "./IMAGES";
+import { isGrey } from "./levels";
 import { fetchWeather, weatherFrame } from "./weather";
 import { servePwaAsset } from "./PWA";
 import { DurableObject } from "cloudflare:workers";
@@ -36,7 +37,7 @@ const transitionOf = (v) => (Number.isInteger(v) && v >= 0 && v <= MAX_TRANSITIO
 const isRows = (rows) =>
   Array.isArray(rows) && rows.length === 16 && rows.every((v) => Number.isInteger(v) && v >= 0 && v <= 65535);
 
-// Gallery: saved drawings { id, name, icon, rows, createdAt }, one storage key each.
+// Gallery: saved drawings { id, name, icon, rows, grey?, createdAt }, one storage key each.
 const GALLERY_PREFIX = "gallery:";
 const GALLERY_MAX = 500;
 const NAME_MAX = 40;
@@ -68,8 +69,11 @@ export class Panel extends DurableObject {
     this.ctx.storage.kv.put("state", { img: DEFAULT_IMG, expiresAt: null });
   }
 
+  // The lines of GET /img/12: 16 rows and, for a drawing with greys, its levels (see levels.js).
   getCustom() {
-    return this.ctx.storage.kv.get("custom_img") ?? new Array(16).fill(0);
+    const rows = this.ctx.storage.kv.get("custom_img") ?? new Array(16).fill(0);
+    const grey = this.ctx.storage.kv.get("custom_grey");
+    return grey ? [...rows, grey] : rows;
   }
 
   // Bumped on every new drawing so the device can tell "same 12" from "new 12".
@@ -77,13 +81,17 @@ export class Panel extends DurableObject {
     return this.ctx.storage.kv.get("custom_rev") ?? 0;
   }
 
-  // Store the drawing and show it, in one synchronous (atomic) step.
-  setCustom(rows, transition = 0) {
+  // Store the drawing and show it, in one synchronous (atomic) step. Returns
+  // whether greys were stored (an object still running old code returns nothing).
+  setCustom(rows, transition = 0, grey = null) {
     this.ctx.storage.kv.put("custom_img", rows);
+    if (grey) this.ctx.storage.kv.put("custom_grey", grey);
+    else this.ctx.storage.kv.delete("custom_grey");
     this.ctx.storage.kv.put("custom_rev", this.getRev() + 1);
     const state = { img: CUSTOM_IMG, expiresAt: null };
     if (transition) state.transition = transition;
     this.ctx.storage.kv.put("state", state);
+    return Boolean(grey);
   }
 
   // The weather frame has its own slot (16), so it leaves the drawing alone.
@@ -112,11 +120,12 @@ export class Panel extends DurableObject {
   }
 
   // Without id a new drawing, with id the existing one is overwritten.
-  saveGalleryItem({ id, name, icon, rows }) {
+  saveGalleryItem({ id, name, icon, rows, grey }) {
     const old = id ? this.getGalleryItem(id) : null;
     if (id && !old) return { error: "not found", status: 404 };
     if (!old && this.listGallery().length >= GALLERY_MAX) return { error: "gallery is full", status: 409 };
     const item = { id: old?.id ?? crypto.randomUUID(), name, icon, rows, createdAt: old?.createdAt ?? Date.now() };
+    if (grey) item.grey = grey;
     this.ctx.storage.kv.put(GALLERY_PREFIX + item.id, item);
     return { item };
   }
@@ -149,8 +158,9 @@ async function gallery(request, panel, id) {
     if (!name || name.length > NAME_MAX) return json({ error: `name must have 1–${NAME_MAX} characters` }, 400);
     if (!icon || icon.length > ICON_MAX) return json({ error: "icon must be one emoji" }, 400);
     if (!isRows(body.rows)) return json({ error: "rows must be 16 integers 0–65535" }, 400);
+    if (body.grey !== undefined && !isGrey(body.grey)) return json({ error: "grey must be 512 hex digits" }, 400);
     if (body.id !== undefined && typeof body.id !== "string") return json({ error: "bad id" }, 400);
-    const { item, error, status } = await panel.saveGalleryItem({ id: body.id, name, icon, rows: body.rows });
+    const { item, error, status } = await panel.saveGalleryItem({ id: body.id, name, icon, rows: body.rows, grey: body.grey });
     return error ? json({ error }, status) : json(item);
   }
   return json({ error: "method not allowed" }, 405);
@@ -287,8 +297,11 @@ export default {
       if (!isRows(rows)) {
         return new Response("rows must be 16 integers 0–65535", { status: 400, headers: cors });
       }
-      await panel.setCustom(rows, transitionOf(body.transition));
-      return new Response(JSON.stringify({ ok: true }), {
+      if (body.grey !== undefined && !isGrey(body.grey)) {
+        return new Response("grey must be 512 hex digits", { status: 400, headers: cors });
+      }
+      const grey = await panel.setCustom(rows, transitionOf(body.transition), body.grey);
+      return new Response(JSON.stringify(grey ? { ok: true, grey } : { ok: true }), {
         headers: { "Content-Type": "application/json", ...cors },
       });
     }
@@ -315,6 +328,8 @@ export default {
 
     // --- Image library: the device fetches the bitmap for the id from /state ---
     // Same format as /custom: 16 newline-separated uint16 rows, MSB = leftmost pixel.
+    // A drawing with greys has its levels as a 17th line (see levels.js); older
+    // firmware ignores that and shows the rows.
     const m = url.pathname.match(/^\/img\/(\d+)$/);
     if (m && request.method === "GET") {
       const id = Number(m[1]);

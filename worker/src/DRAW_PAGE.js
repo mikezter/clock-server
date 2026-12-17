@@ -1,4 +1,5 @@
 import { parseCArrays } from "./carray";
+import { levelsOf, light } from "./levels";
 
 export const DRAW_PAGE = `<!doctype html>
 <html lang="en">
@@ -16,19 +17,20 @@ export const DRAW_PAGE = `<!doctype html>
 <title>Obegränsad Pixel Editor</title>
 <style>
   :root { --bg:#0e1116; --card:#171c24; --line:#262e3a; --txt:#e6edf3;
-          --muted:#8b97a7; --accent:#ffffff; --on:#ffffff; --off:#1b2230;
+          --muted:#8b97a7; --accent:#ffffff; --off:#1b2230;
           /* Panel geometry in cell units, scaled from the real panel
              (pixel 0.5", h-gap 0.28125", v-gap 0.6875"):
              column-gap = 0.5625 cell, row-gap = 1.375 cell, padding = 0.5 cell.
-             Total: width 16 + 15*0.5625 + 1 = 25.44 cells,
+             Total: width 16 + 15*0.5625 + 1 = 25.44 cells, with the palette
+                    on the left (2.5 + 0.75 gap) 28.69 cells,
                     height 16 + 15*1.375 + 1 = 37.63 cells.
              The cell size is the largest that fits both the viewport width and
              the height left over for header + buttons, capped at 24px. */
           --chrome:200px;
-          --cell:min(24px, calc((100vw - 34px) / 25.44), calc((100vh - var(--chrome)) / 37.63)); }
+          --cell:min(24px, calc((100vw - 36px) / 28.69), calc((100vh - var(--chrome)) / 37.63)); }
   @media (min-width:600px) { :root { --chrome:150px; } }
   @supports (height:100dvh) {
-    :root { --cell:min(24px, calc((100vw - 34px) / 25.44), calc((100dvh - var(--chrome)) / 37.63)); }
+    :root { --cell:min(24px, calc((100vw - 36px) / 28.69), calc((100dvh - var(--chrome)) / 37.63)); }
   }
   * { box-sizing:border-box; }
   html, body { background:var(--bg); }
@@ -52,8 +54,18 @@ export const DRAW_PAGE = `<!doctype html>
            border-radius:10px; border:1px solid var(--line); }
   #panel { touch-action:none; user-select:none; -webkit-user-select:none;
            -webkit-touch-callout:none; cursor:crosshair; }
+  /* Lit pixels get their grey from light(). */
   .px { background:var(--off); border-radius:2px; pointer-events:none; }
-  .px.on { background:var(--on); box-shadow:0 0 calc(var(--cell) * 0.33) rgba(255,255,255,0.85); }
+
+  /* One grey per panel row, drawn like the pixels it paints. */
+  .stage { display:flex; gap:calc(var(--cell) * 0.75); }
+  #palette { display:flex; flex-direction:column; width:calc(var(--cell) * 2.5 + 2px);
+             background:#000; border:1px solid var(--line); border-radius:10px; }
+  #palette button { flex:1 1 0; min-height:0; padding:0; border:0; background:none;
+                    display:flex; align-items:center; justify-content:center; }
+  #palette .px { width:var(--cell); height:var(--cell); }
+  #palette button:hover .px { outline:1px solid var(--muted); outline-offset:2px; }
+  #palette button[aria-checked=true] .px { outline:2px solid var(--accent); outline-offset:2px; }
 
   .bars { display:flex; flex-direction:column; gap:8px; margin:10px 0 14px;
           width:100%; max-width:560px; }
@@ -118,9 +130,12 @@ export const DRAW_PAGE = `<!doctype html>
 </head>
 <body>
   <div class="head"><a href="/">← Control</a><h1>Pixel Editor · 16×16</h1></div>
-  <p class="sub" id="sub">Tap or drag to paint · start on a lit pixel to erase</p>
+  <p class="sub" id="sub">Pick a grey, tap or drag to paint · start on the same grey to erase</p>
 
-  <div id="panel" class="panel"></div>
+  <div class="stage">
+    <div id="palette" role="radiogroup" aria-label="Grey level"></div>
+    <div id="panel" class="panel"></div>
+  </div>
 
   <div class="bars">
     <div class="bar">
@@ -139,7 +154,7 @@ export const DRAW_PAGE = `<!doctype html>
       <summary>Copy C array</summary>
       <div id="out"></div>
       <div class="bar small"><button id="copy">Copy C array</button></div>
-      <div class="hint">One 16-bit word per row, bit 15 = leftmost pixel.</div>
+      <div class="hint" id="outHint"></div>
     </details>
     <details>
       <summary>Paste C array</summary>
@@ -179,9 +194,16 @@ export const DRAW_PAGE = `<!doctype html>
   <div id="toast" role="status" hidden><span></span><button></button></div>
 
 <script>
+  // Wrangler may wrap functions in __name() when bundling; the page needs a stand-in.
+  const __name = f => f;
+  const parseCArrays = ${parseCArrays};
+  const levelsOf = ${levelsOf};
+  const light = ${light};
+
   const N = 16;
   const panel = document.getElementById("panel");
   const out = document.getElementById("out");
+  // Perceived brightness per pixel, 0 (off) to 255, as the firmware's Canvas::set() takes it.
   const grid = Array.from({length:N}, () => new Array(N).fill(0));
   const cells = [];
 
@@ -195,18 +217,51 @@ export const DRAW_PAGE = `<!doctype html>
     }
   }
 
+  // ---- Palette: 16 of the 256 levels, evenly spaced to the eye, white on top ----
+  const PALETTE = Array.from({length:16}, (_, i) => 255 - 17 * i);
+  const palette = document.getElementById("palette");
+  let level = 255; // the chosen grey
+  function choose(v) {
+    level = v;
+    [...palette.children].forEach((b, i) => {
+      b.setAttribute("aria-checked", PALETTE[i] === v);
+      b.tabIndex = PALETTE[i] === v ? 0 : -1;
+    });
+  }
+  for (const v of PALETTE) {
+    const b = document.createElement("button");
+    const d = document.createElement("div");
+    const label = v === 255 ? "White" : v ? "Grey " + Math.round(v / 2.55) + " %" : "Off";
+    b.type = "button"; b.title = label;
+    b.setAttribute("role", "radio"); b.setAttribute("aria-label", label);
+    d.className = "px";
+    light(d, v);
+    b.appendChild(d);
+    b.onclick = () => choose(v);
+    palette.appendChild(b);
+  }
+  palette.onkeydown = e => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const i = (PALETTE.indexOf(level) + step + PALETTE.length) % PALETTE.length;
+    choose(PALETTE[i]);
+    palette.children[i].focus();
+  };
+  choose(level);
+
   const HINT = document.getElementById("sub").textContent;
   let current = null; // gallery entry being edited: {id, name, icon}, null = new drawing
   let dirty = false;  // changed since it was loaded or saved
 
   let painting = false;
-  let paintValue = 1; // set on pointerdown: 1 if target was off (=> paint), 0 if on (=> erase)
+  let paintValue = 0; // set on pointerdown: the chosen grey, or 0 (=> erase) if the target had it already
   let last = null;    // last painted cell, for filling in fast strokes
 
   function setCell(r, c, v) {
     if (r < 0 || r >= N || c < 0 || c >= N) return;
     grid[r][c] = v;
-    cells[r * N + c].classList.toggle("on", v === 1);
+    light(cells[r * N + c], v);
   }
 
   // Map a pointer position to the NEAREST cell, so touches landing in the
@@ -242,7 +297,7 @@ export const DRAW_PAGE = `<!doctype html>
     const p = cellFromEvent(e);
     painting = true;
     last = null;
-    paintValue = grid[p.r][p.c] === 1 ? 0 : 1; // direction decided by first cell
+    paintValue = grid[p.r][p.c] === level ? 0 : level; // direction decided by first cell
     strokeTo(p);
     panel.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -260,11 +315,12 @@ export const DRAW_PAGE = `<!doctype html>
   // Starts a new drawing: a following Save must not overwrite the loaded one.
   document.getElementById("clear").onclick = () => {
     const undo = snapshot();
-    setDrawing(new Array(N).fill(0), null, true);
-    if (undo.rows.some(Boolean)) toast("Cleared", "Undo", undo);
+    const drawn = !isEmpty();
+    setDrawing({ rows: new Array(N).fill(0) }, null, true);
+    if (drawn) toast("Cleared", "Undo", undo);
   };
   document.getElementById("invert").onclick = () => {
-    for (let r=0;r<N;r++) for (let c=0;c<N;c++) setCell(r,c, grid[r][c]?0:1);
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++) setCell(r,c, 255 - grid[r][c]);
     changed();
   };
   document.getElementById("copy").onclick = () => {
@@ -287,7 +343,7 @@ export const DRAW_PAGE = `<!doctype html>
   }
 
   document.getElementById("send").onclick = async () => {
-    const rows = getRows();
+    const drawing = getDrawing();
     const b = document.getElementById("send");
     const t = b.textContent;
     b.textContent = "Sending…"; b.disabled = true;
@@ -296,8 +352,13 @@ export const DRAW_PAGE = `<!doctype html>
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Same transition as chosen on the control page (kind * 4 + direction).
-        body: JSON.stringify({ rows, transition: drawTransition() }),
+        body: JSON.stringify({ ...drawing, transition: drawTransition() }),
       });
+      // Stored greys are confirmed. For some minutes after a deploy the storage can still run
+      // the old code, without greys.
+      if (r.ok && drawing.grey && !(await r.json().catch(() => ({}))).grey) {
+        toast("Sent in black and white only, try again in a few minutes");
+      }
       b.textContent = r.ok ? "Sent ✓" : "Error " + r.status;
     } catch (e) {
       b.textContent = "Failed";
@@ -305,16 +366,26 @@ export const DRAW_PAGE = `<!doctype html>
     setTimeout(() => { b.textContent = t; b.disabled = false; }, 2000);
   };
 
-  // Each row is a 16-bit value. Bit 15 = leftmost column (c=0), bit 0 = rightmost.
-  function getRows() {
-    return grid.map(row => row.reduce((word, on, c) => on ? word | (1 << (15 - c)) : word, 0));
+  // A drawing is { rows, grey? }, see levels.js. Bit 15 = leftmost column (c=0).
+  const isEmpty = () => !grid.some(row => row.some(Boolean));
+  function getDrawing() {
+    const rows = grid.map(row => row.reduce((word, v, c) => v >= 128 ? word | (1 << (15 - c)) : word, 0));
+    if (grid.every(row => row.every(v => v === 0 || v === 255))) return { rows };
+    return { rows, grey: grid.flat().map(v => v.toString(16).padStart(2, "0")).join("") };
   }
 
   function render() {
     const id = plain(current ? current.name : "CUSTOM").toUpperCase()
       .replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "CUSTOM";
-    out.textContent = "Image16x16 IMG_" + id + " = {\\n" +
-      getRows().map(w => "  0x" + w.toString(16).toUpperCase().padStart(4, "0")).join(",\\n") + "\\n};";
+    const { rows, grey } = getDrawing();
+    const hex = (v, digits) => "0x" + v.toString(16).toUpperCase().padStart(digits, "0");
+    out.textContent = grey
+      ? "const uint8_t IMG_" + id + "[256] = {\\n" +
+        grid.map(row => "  " + row.map(v => hex(v, 2)).join(", ")).join(",\\n") + "\\n};"
+      : "Image16x16 IMG_" + id + " = {\\n" + rows.map(w => "  " + hex(w, 4)).join(",\\n") + "\\n};";
+    document.getElementById("outHint").textContent = grey
+      ? "One byte per pixel, row by row: 0x00 = off, 0xFF = white."
+      : "One 16-bit word per row, bit 15 = leftmost pixel.";
     document.getElementById("sub").textContent =
       current ? current.icon + " " + current.name + (dirty ? " · not saved" : "") : HINT;
   }
@@ -326,9 +397,8 @@ export const DRAW_PAGE = `<!doctype html>
   function changed() {
     dirty = true;
     render();
-    const rows = getRows();
     try {
-      if (current || rows.some(Boolean)) localStorage.setItem("draft", JSON.stringify({ rows, current }));
+      if (current || !isEmpty()) localStorage.setItem("draft", JSON.stringify({ ...getDrawing(), current }));
       else localStorage.removeItem("draft");
     } catch (e) {}
   }
@@ -344,13 +414,13 @@ export const DRAW_PAGE = `<!doctype html>
     current = entry && { id: entry.id, name: entry.name, icon: entry.icon };
     history.replaceState(null, "", current ? "/draw?id=" + encodeURIComponent(current.id) : "/draw");
   }
-  function setDrawing(rows, entry, isDirty) {
-    rows.forEach((word, r) => { for (let c = 0; c < N; c++) setCell(r, c, (word >> (15 - c)) & 1); });
+  function setDrawing(drawing, entry, isDirty) {
+    levelsOf(drawing).forEach((v, i) => setCell(i >> 4, i % N, v));
     setCurrent(entry);
     dirty = false;
     if (isDirty) changed(); else render();
   }
-  const snapshot = () => ({ rows: getRows(), current, dirty });
+  const snapshot = () => ({ ...getDrawing(), current, dirty });
 
   // Short message at the bottom. action: a snapshot to go back to, or a function.
   let toastTimer = 0;
@@ -363,7 +433,7 @@ export const DRAW_PAGE = `<!doctype html>
     b.onclick = () => {
       el.hidden = true;
       if (typeof action === "function") action();
-      else setDrawing(action.rows, action.current, action.dirty);
+      else setDrawing(action, action.current, action.dirty);
     };
     el.hidden = false;
     clearTimeout(toastTimer);
@@ -372,12 +442,13 @@ export const DRAW_PAGE = `<!doctype html>
   const openGallery = () => { location.href = "/gallery"; };
   document.getElementById("gallery").onclick = openGallery;
 
-  function miniPanel(rows) {
+  function miniPanel(drawing) {
     const p = document.createElement("div");
     p.className = "panel mini";
-    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    for (const v of levelsOf(drawing)) {
       const d = document.createElement("div");
-      d.className = "px" + (rows[r] & (1 << (15 - c)) ? " on" : "");
+      d.className = "px";
+      light(d, v);
       p.appendChild(d);
     }
     return p;
@@ -468,11 +539,11 @@ export const DRAW_PAGE = `<!doctype html>
 
   // Asks for name and icon and stores the drawing. Resolves to the stored entry,
   // or to null if cancelled. With an id, "Save" overwrites that entry.
-  function saveDialog({ rows, id, name, icon: startIcon, title }) {
+  function saveDialog({ rows, grey, id, name, icon: startIcon, title }) {
     return new Promise(resolve => {
       let saved = null, busy = false;
       document.getElementById("dlgTitle").textContent = title || "Save to gallery";
-      document.getElementById("dlgPreview").replaceChildren(miniPanel(rows));
+      document.getElementById("dlgPreview").replaceChildren(miniPanel({ rows, grey }));
       document.getElementById("saveNew").hidden = !id;
       nameInput.value = name || "";
       search.value = "";
@@ -485,7 +556,7 @@ export const DRAW_PAGE = `<!doctype html>
         e.preventDefault();
         if (busy) return;
         const asNew = e.submitter && e.submitter.value === "new";
-        const body = { rows, name: nameInput.value.trim(), icon };
+        const body = { rows, grey, name: nameInput.value.trim(), icon };
         if (id && !asNew) body.id = id;
         if (!body.name) { saveError.textContent = "Please enter a name."; return; }
         busy = true;
@@ -519,10 +590,15 @@ export const DRAW_PAGE = `<!doctype html>
   }
 
   document.getElementById("save").onclick = async () => {
-    const rows = getRows();
-    if (!rows.some(Boolean)) return toast("Nothing drawn yet");
-    const saved = await saveDialog({ rows, ...current });
+    if (isEmpty()) return toast("Nothing drawn yet");
+    const drawing = getDrawing();
+    const saved = await saveDialog({ ...drawing, ...current });
     if (!saved) return;
+    if (drawing.grey && saved.grey !== drawing.grey) {
+      setCurrent(saved);
+      changed(); // the greys live on in the draft
+      return toast("Saved in black and white only, try again in a few minutes");
+    }
     try { localStorage.removeItem("draft"); } catch (e) {}
     setCurrent(saved);
     dirty = false;
@@ -531,9 +607,6 @@ export const DRAW_PAGE = `<!doctype html>
   };
 
   // ---- Paste C arrays ----
-  // Wrangler may wrap functions in __name() when bundling; the page needs a stand-in.
-  const __name = f => f;
-  const parseCArrays = ${parseCArrays};
   const paste = document.getElementById("paste");
   let pasted = []; // readable arrays in the text field
 
@@ -553,13 +626,13 @@ export const DRAW_PAGE = `<!doctype html>
     if (!all.length && paste.value.trim()) msgs.push("No C array found.");
     hint.textContent = msgs.join(" ");
     hint.classList.toggle("bad", !pasted.length);
-    document.getElementById("found").replaceChildren(...pasted.map(a => miniPanel(a.rows)));
+    document.getElementById("found").replaceChildren(...pasted.map(miniPanel));
     document.getElementById("pasteLoad").disabled = pasted.length !== 1;
     document.getElementById("pasteSave").disabled = !pasted.length;
   };
   document.getElementById("pasteLoad").onclick = () => {
     const undo = snapshot();
-    setDrawing(pasted[0].rows, null, true);
+    setDrawing(pasted[0], null, true);
     scrollTo({ top: 0, behavior: "smooth" });
     toast("Loaded into the editor", "Undo", undo);
   };
@@ -568,7 +641,7 @@ export const DRAW_PAGE = `<!doctype html>
     let count = 0, saved = null;
     for (const a of list) {
       const title = list.length > 1 ? "Save " + (count + 1) + " of " + list.length : "";
-      saved = await saveDialog({ rows: a.rows, name: niceName(a.name), title });
+      saved = await saveDialog({ rows: a.rows, grey: a.grey, name: niceName(a.name), title });
       if (!saved) break;
       count++;
     }
@@ -584,7 +657,7 @@ export const DRAW_PAGE = `<!doctype html>
     const id = new URLSearchParams(location.search).get("id");
     const draft = readDraft();
     if (draft && (!id || (draft.current && draft.current.id === id))) {
-      setDrawing(draft.rows, draft.current, true);
+      setDrawing(draft, draft.current, true);
       return;
     }
     if (!id) return;
@@ -593,7 +666,7 @@ export const DRAW_PAGE = `<!doctype html>
       const item = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(r.status === 404 ? "it is no longer in the gallery" : item.error || r.status);
       if (dirty) return; // already painting
-      setDrawing(item.rows, item, false);
+      setDrawing(item, item, false);
       if (draft) toast("Your unsaved drawing is still there", "Restore", { ...draft, dirty: true });
     } catch (e) {
       setCurrent(null);
