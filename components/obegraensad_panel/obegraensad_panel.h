@@ -41,6 +41,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void set_bcm(bool enabled) { this->use_bcm_ = enabled; }
   void set_oe_pin(int8_t gpio) { this->oe_pin_ = gpio; }
   void set_bcm_lsb_us(uint32_t lsb_us) { this->bcm_lsb_us_ = lsb_us; }
+  void set_split_msb(bool enabled) { this->split_msb_ = enabled; }
 
   // Keep the rotation for the permutation; the base class stays at 0 degrees,
   // so draw_pixel_at() hands logical coordinates to the canvas.
@@ -87,7 +88,9 @@ class ObegraensadPanel : public display::DisplayBuffer {
   void apply_brightness_();
   static void bcm_isr_trampoline_();
   void bcm_isr_();
-  inline void bcm_advance_plane_() __attribute__((always_inline));
+  inline void bcm_advance_slot_() __attribute__((always_inline));
+
+  static constexpr int BCM_MAX_SLOTS = Canvas::PLANES + 1;
 
   struct BcmBuffer {
     uint32_t words[Canvas::PLANES][8]{};
@@ -112,6 +115,7 @@ class ObegraensadPanel : public display::DisplayBuffer {
   bool log_timing_{false};
   int8_t pwm_sync_pin_{-1};
   bool use_bcm_{false};
+  bool split_msb_{true};
   int8_t oe_pin_{-1};
   uint32_t bcm_lsb_us_{36u};
   uint32_t cpu_mhz_{80u};
@@ -123,15 +127,20 @@ class ObegraensadPanel : public display::DisplayBuffer {
   uint32_t timing_max_cycles_{0};
   uint64_t timing_sum_cycles_{0};
 
-  // BCM double-buffered pre-packed HSPI planes + Timer1 ISR state (all in DRAM).
+  // BCM double-buffered pre-packed HSPI planes + Timer1 ISR slot schedule (all in DRAM).
+  // With split_msb_ enabled (PLANES >= 2), plane 0 is interleaved as two halves:
+  //   slot order: [p0/2, p1, p0/2, p2, ..., pN-1] (0 extra BcmBuffer RAM).
   BcmBuffer bcm_buf_[2]{};
   volatile uint8_t bcm_front_{0};
   volatile bool bcm_swap_pending_{false};
-  volatile uint8_t bcm_plane_{Canvas::PLANES - 1};
+  uint8_t bcm_slot_count_{Canvas::PLANES};
+  uint8_t bcm_slot_plane_[BCM_MAX_SLOTS]{};
+  volatile uint8_t bcm_slot_{Canvas::PLANES - 1};
   volatile BcmState bcm_state_{BcmState::BLANK_SETTLE};
   volatile bool bcm_off_{true};
-  volatile uint16_t bcm_on_us_[Canvas::PLANES]{};
-  volatile uint16_t bcm_settle_us_[Canvas::PLANES]{};
+  volatile uint16_t bcm_slot_on_us_[BCM_MAX_SLOTS]{};
+  volatile uint16_t bcm_slot_settle_us_[BCM_MAX_SLOTS]{};
+  volatile uint16_t bcm_active_mask_{0};
   bool bcm_running_{false};
 
   display::DisplayRotation panel_rotation_{display::DISPLAY_ROTATION_0_DEGREES};

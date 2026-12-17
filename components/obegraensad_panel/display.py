@@ -18,6 +18,7 @@ CONF_OE_PIN = "oe_pin"
 CONF_BCM_PRESET = "bcm_preset"
 CONF_BCM_PLANES = "bcm_planes"
 CONF_BCM_LSB_US = "bcm_lsb_us"
+CONF_SPLIT_MSB = "split_msb"
 CONF_TONE_CURVE = "tone_curve"
 
 TONE_CURVES = {
@@ -98,7 +99,9 @@ def _validate_bcm(config):
             f"bcm_lsb_us ({lsb_us} us) must be >= {BCM_MIN_LSB_US} us (inline roll-up floor)"
         )
 
-    period_us = ((1 << planes) - 1) * lsb_us + planes * BCM_DEAD_US
+    split_msb = config[CONF_SPLIT_MSB] and planes >= 2
+    slots = planes + (1 if split_msb else 0)
+    period_us = ((1 << planes) - 1) * lsb_us + slots * BCM_DEAD_US
     bcm_hz = 1_000_000.0 / period_us
     if bcm_hz < BCM_MIN_HZ:
         raise cv.Invalid(
@@ -106,15 +109,17 @@ def _validate_bcm(config):
             f"{BCM_MIN_HZ:.0f} Hz flicker floor"
         )
 
-    # Planes with peak ON-time < 10 us run inline inside LATCH_AND_SHOW (2 NMIs instead of 3).
-    nmis_per_cycle = sum(
-        2 if (lsb_us << (planes - 1 - p)) < BCM_MIN_TIMER_ON_US else 3
-        for p in range(planes)
-    )
+    # Planes/slots with peak ON-time < 10 us run inline inside LATCH_AND_SHOW (2 NMIs instead of 3).
+    if split_msb:
+        msb_half = lsb_us << (planes - 2)
+        slot_ons = [msb_half, msb_half] + [lsb_us << (planes - 1 - p) for p in range(1, planes)]
+    else:
+        slot_ons = [lsb_us << (planes - 1 - p) for p in range(planes)]
+    nmis_per_cycle = sum(2 if on < BCM_MIN_TIMER_ON_US else 3 for on in slot_ons)
     nmi_hz = nmis_per_cycle * bcm_hz
     if nmi_hz > BCM_MAX_NMI_HZ:
         raise cv.Invalid(
-            f"BCM NMI rate {nmi_hz:.0f} IRQs/s ({planes} planes @ {bcm_hz:.1f} Hz) exceeds "
+            f"BCM NMI rate {nmi_hz:.0f} IRQs/s ({slots} slots @ {bcm_hz:.1f} Hz) exceeds "
             f"{BCM_MAX_NMI_HZ:.0f} IRQs/s ESP8266 WiFi safety cap"
         )
 
@@ -167,6 +172,9 @@ CONFIG_SCHEMA = cv.All(
             ),
             cv.Optional(CONF_BCM_PLANES): cv.int_range(min=1, max=10),
             cv.Optional(CONF_BCM_LSB_US): cv.int_range(min=BCM_MIN_LSB_US, max=2000),
+            # Interleaved Split-MSB / MIBAM: splits plane 0 into [p0/2, p1, p0/2, p2..pN-1]
+            # (halves longest glow pulse and eliminates midpoint transition flash, 0 B extra buffer RAM).
+            cv.Optional(CONF_SPLIT_MSB, default=True): cv.boolean,
             # Per-pixel perceptual -> linear BCM transfer curve (linear | quad | cie1931).
             # Animations draw purely in perceptual 0..255 space; Canvas applies this curve.
             cv.Optional(CONF_TONE_CURVE, default="quad"): cv.one_of(
@@ -201,6 +209,7 @@ async def to_code(config):
     if config[CONF_BCM]:
         cg.add_define("OBEGRAENSAD_BCM_PLANES", config[CONF_BCM_PLANES])
         cg.add(var.set_bcm_lsb_us(config[CONF_BCM_LSB_US]))
+        cg.add(var.set_split_msb(config[CONF_SPLIT_MSB]))
     cg.add_define("OBEGRAENSAD_TONE_CURVE", TONE_CURVES[config[CONF_TONE_CURVE]])
 
     if CONF_LAMBDA in config:

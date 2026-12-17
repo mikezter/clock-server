@@ -91,7 +91,22 @@ void ObegraensadPanel::setup_bcm_() {
   this->bcm_buf_[1] = {};
   this->bcm_front_ = 0;
   this->bcm_swap_pending_ = false;
-  this->bcm_plane_ = Canvas::PLANES - 1;
+  if (this->split_msb_ && Canvas::PLANES >= 2) {
+    // Interleaved Split-MSB / MIBAM schedule: [p0/2, p1, p0/2, p2, ..., pN-1].
+    // Keeps the two MSB halves separated by p1 (1/4 cycle) and p2..pN-1 (~1/4 cycle),
+    // turning midpoint (511 <-> 512) into a symmetric 2x-frequency square wave.
+    this->bcm_slot_count_ = static_cast<uint8_t>(Canvas::PLANES + 1);
+    this->bcm_slot_plane_[0] = 0;
+    this->bcm_slot_plane_[1] = 1;
+    this->bcm_slot_plane_[2] = 0;
+    for (int p = 2; p < Canvas::PLANES; p++)
+      this->bcm_slot_plane_[p + 1] = static_cast<uint8_t>(p);
+  } else {
+    this->bcm_slot_count_ = static_cast<uint8_t>(Canvas::PLANES);
+    for (int p = 0; p < Canvas::PLANES; p++)
+      this->bcm_slot_plane_[p] = static_cast<uint8_t>(p);
+  }
+  this->bcm_slot_ = static_cast<uint8_t>(this->bcm_slot_count_ - 1u);
   this->bcm_state_ = BcmState::BLANK_SETTLE;
   this->written_brightness_ = -1.0f;
   this->apply_brightness_();
@@ -149,11 +164,14 @@ void ObegraensadPanel::dump_config() {
   ESP_LOGCONFIG(TAG, "  Panel rotation: %d°", quarter_turns(this->panel_rotation_) * 90);
   ESP_LOGCONFIG(TAG, "  Transitions: %s", YESNO(this->transitions_));
   if (this->use_bcm_) {
+    const bool split = this->split_msb_ && Canvas::PLANES >= 2;
+    const uint32_t slots = static_cast<uint32_t>(Canvas::PLANES + (split ? 1 : 0));
     const uint32_t period_us =
-        ((1u << Canvas::PLANES) - 1u) * this->bcm_lsb_us_ + Canvas::PLANES * (BCM_SETTLE_US + BCM_SHIFT_US);
+        ((1u << Canvas::PLANES) - 1u) * this->bcm_lsb_us_ + slots * (BCM_SETTLE_US + BCM_SHIFT_US);
     const uint32_t hz = period_us > 0 ? (1000000u + period_us / 2u) / period_us : 0u;
-    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz, curve=%s)", Canvas::PLANES,
-                  1 << Canvas::PLANES, this->oe_pin_, this->bcm_lsb_us_, hz, tone_curve_name(Canvas::CURVE));
+    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz, curve=%s, split_msb=%s)",
+                  Canvas::PLANES, 1 << Canvas::PLANES, this->oe_pin_, this->bcm_lsb_us_, hz,
+                  tone_curve_name(Canvas::CURVE), YESNO(split));
   } else {
     ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
   }
@@ -212,34 +230,78 @@ void ObegraensadPanel::apply_brightness_() {
     const float msb_min_duty = static_cast<float>(BCM_MIN_ON_US) / static_cast<float>(msb_slot);
     const float min_duty = msb_min_duty > BCM_MIN_GLOBAL_DUTY ? msb_min_duty : BCM_MIN_GLOBAL_DUTY;
     const float duty = min_duty + (1.0f - min_duty) * (level * level);
-    uint16_t on_us[Canvas::PLANES];
-    uint16_t settle_us[Canvas::PLANES];
-    uint32_t dropped_us = 0;
+
+    auto calc_settle = [](uint32_t slot_w, uint32_t on_w) -> uint32_t {
+      const uint32_t off = slot_w > on_w ? (slot_w - on_w) : 0u;
+      return off > (BCM_SETTLE_US + BCM_SHIFT_US) ? (off - BCM_SHIFT_US) : BCM_SETTLE_US;
+    };
+
+    uint16_t plane_on[Canvas::PLANES]{};
+    uint16_t plane_settle[Canvas::PLANES]{};
+    uint16_t active_mask = 0u;
+    uint32_t dropped_us = 0u;
     for (int p = 0; p < Canvas::PLANES; p++) {
       const uint32_t slot = this->bcm_lsb_us_ << (Canvas::PLANES - 1 - p);
       uint32_t on = static_cast<uint32_t>(duty * static_cast<float>(slot) + 0.5f);
       if (p == 0 && on < BCM_MIN_ON_US)
         on = BCM_MIN_ON_US;
       if (on < BCM_MIN_ON_US) {
-        on_us[p] = 0u;
-        settle_us[p] = 0u;
         dropped_us += slot;
         continue;
       }
       if (on > slot)
         on = slot;
-      const uint32_t off = slot > on ? (slot - on) : 0u;
-      const uint32_t settle = off > (BCM_SETTLE_US + BCM_SHIFT_US) ? (off - BCM_SHIFT_US) : BCM_SETTLE_US;
-      on_us[p] = static_cast<uint16_t>(on);
-      settle_us[p] = static_cast<uint16_t>(settle);
+      plane_on[p] = static_cast<uint16_t>(on);
+      plane_settle[p] = static_cast<uint16_t>(calc_settle(slot, on));
+      active_mask |= static_cast<uint16_t>(1u << p);
     }
-    const uint32_t settle0 = static_cast<uint32_t>(settle_us[0]) + dropped_us;
-    settle_us[0] = static_cast<uint16_t>(settle0 > 65535u ? 65535u : settle0);
+
+    uint16_t slot_on[BCM_MAX_SLOTS]{};
+    uint16_t slot_settle[BCM_MAX_SLOTS]{};
+    if (this->split_msb_ && Canvas::PLANES >= 2) {
+      const uint32_t on0 = plane_on[0];
+      const uint32_t on0_a = on0 >> 1;
+      const uint32_t on0_b = on0 - on0_a;
+      const uint32_t slot0_half = msb_slot >> 1;
+      if (on0_a >= BCM_MIN_ON_US) {
+        const uint32_t drop_a = dropped_us >> 1;
+        const uint32_t drop_b = dropped_us - drop_a;
+        const uint32_t sa = calc_settle(slot0_half, on0_a) + drop_a;
+        const uint32_t sb = calc_settle(slot0_half, on0_b) + drop_b;
+        slot_on[0] = static_cast<uint16_t>(on0_a);
+        slot_settle[0] = static_cast<uint16_t>(sa > 65535u ? 65535u : sa);
+        slot_on[2] = static_cast<uint16_t>(on0_b);
+        slot_settle[2] = static_cast<uint16_t>(sb > 65535u ? 65535u : sb);
+      } else {
+        // Fallback if a custom ultra-dim config has total MSB < 4 us.
+        const uint32_t sa = static_cast<uint32_t>(plane_settle[0]) + dropped_us;
+        slot_on[0] = static_cast<uint16_t>(on0);
+        slot_settle[0] = static_cast<uint16_t>(sa > 65535u ? 65535u : sa);
+        slot_on[2] = 0u;
+        slot_settle[2] = 0u;
+      }
+      slot_on[1] = plane_on[1];
+      slot_settle[1] = plane_settle[1];
+      for (int p = 2; p < Canvas::PLANES; p++) {
+        slot_on[p + 1] = plane_on[p];
+        slot_settle[p + 1] = plane_settle[p];
+      }
+    } else {
+      const uint32_t s0 = static_cast<uint32_t>(plane_settle[0]) + dropped_us;
+      slot_on[0] = plane_on[0];
+      slot_settle[0] = static_cast<uint16_t>(s0 > 65535u ? 65535u : s0);
+      for (int p = 1; p < Canvas::PLANES; p++) {
+        slot_on[p] = plane_on[p];
+        slot_settle[p] = plane_settle[p];
+      }
+    }
+
     noInterrupts();
-    for (int p = 0; p < Canvas::PLANES; p++) {
-      this->bcm_on_us_[p] = on_us[p];
-      this->bcm_settle_us_[p] = settle_us[p];
+    for (int s = 0; s < this->bcm_slot_count_; s++) {
+      this->bcm_slot_on_us_[s] = slot_on[s];
+      this->bcm_slot_settle_us_[s] = slot_settle[s];
     }
+    this->bcm_active_mask_ = active_mask;
     this->bcm_off_ = false;
     interrupts();
 #endif
@@ -270,13 +332,14 @@ void ObegraensadPanel::update() {
     this->bcm_swap_pending_ = false;
     __sync_synchronize();
     const uint8_t back = this->bcm_front_ ^ 1u;
+    const uint16_t active = this->bcm_active_mask_;
     for (int p = 0; p < Canvas::PLANES; p++) {
       uint32_t *dst = this->bcm_buf_[back].words[p];
-      if (this->bcm_on_us_[p] == 0u) {
+      if ((active & static_cast<uint16_t>(1u << p)) == 0u) {
         memset(dst, 0, sizeof(this->bcm_buf_[back].words[p]));
         continue;
       }
-      if (p > 0 && this->bcm_on_us_[0] > 0u &&
+      if (p > 0 && (active & 1u) != 0u &&
           memcmp(this->screen_.plane[p], this->screen_.plane[0], sizeof(this->screen_.plane[0])) == 0) {
         memcpy(dst, this->bcm_buf_[back].words[0], sizeof(this->bcm_buf_[back].words[0]));
         continue;
@@ -301,27 +364,28 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_trampoline_() {
 #endif
 }
 
-void ObegraensadPanel::bcm_advance_plane_() {
+void ObegraensadPanel::bcm_advance_slot_() {
 #ifdef USE_ESP8266
-  uint8_t next = this->bcm_plane_;
+  uint8_t next = this->bcm_slot_;
+  const uint8_t count = this->bcm_slot_count_;
   do {
     next++;
-    if (next >= Canvas::PLANES) {
+    if (next >= count) {
       next = 0;
       if (this->bcm_swap_pending_) {
         this->bcm_front_ ^= 1u;
         this->bcm_swap_pending_ = false;
       }
     }
-  } while (next != 0 && this->bcm_on_us_[next] == 0);
-  this->bcm_plane_ = next;
+  } while (next != 0 && this->bcm_slot_on_us_[next] == 0);
+  this->bcm_slot_ = next;
   if (this->bcm_off_) {
     this->bcm_state_ = BcmState::BLANK_SETTLE;
     T1L = BCM_IDLE_US * BCM_TICKS_PER_US;
     return;
   }
   this->bcm_state_ = BcmState::SHIFT_START;
-  T1L = static_cast<uint32_t>(this->bcm_settle_us_[next]) * BCM_TICKS_PER_US;
+  T1L = static_cast<uint32_t>(this->bcm_slot_settle_us_[next]) * BCM_TICKS_PER_US;
 #endif
 }
 
@@ -329,9 +393,9 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
 #ifdef USE_ESP8266
   switch (this->bcm_state_) {
     case BcmState::BLANK_SETTLE: {
-      // End of previous plane's ON window: blank LEDs immediately (0 mA rail).
+      // End of previous slot's ON window: blank LEDs immediately (0 mA rail).
       GPOS = this->oe_mask_;
-      this->bcm_advance_plane_();
+      this->bcm_advance_slot_();
       return;
     }
 
@@ -343,7 +407,8 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
       }
       while (SPI1CMD & SPIBUSY) {
       }
-      const uint32_t *w = this->bcm_buf_[this->bcm_front_].words[this->bcm_plane_];
+      const uint8_t plane = this->bcm_slot_plane_[this->bcm_slot_];
+      const uint32_t *w = this->bcm_buf_[this->bcm_front_].words[plane];
       volatile uint32_t *fifo = &SPI1W0;
       for (int i = 0; i < 8; i++)
         fifo[i] = w[i];
@@ -364,7 +429,7 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
       }
       GPOC = this->latch_mask_;
 
-      const uint16_t on_us = this->bcm_on_us_[this->bcm_plane_];
+      const uint16_t on_us = this->bcm_slot_on_us_[this->bcm_slot_];
       if (!this->bcm_off_ && on_us >= BCM_MIN_TIMER_ON_US) {
         this->bcm_state_ = BcmState::BLANK_SETTLE;
         GPOC = this->oe_mask_;  // LEDs ON
@@ -380,7 +445,7 @@ void IRAM_ATTR ObegraensadPanel::bcm_isr_() {
         while ((ESP.getCycleCount() - t_on) < on_cycles) {
         }
         GPOS = this->oe_mask_;  // LEDs OFF (0 mA rail)
-        this->bcm_advance_plane_();
+        this->bcm_advance_slot_();
         return;
       }
       this->bcm_state_ = BcmState::BLANK_SETTLE;

@@ -37,7 +37,7 @@ Device: DHCP on the FritzBox (192.168.178.27 in Dec 2026), found via mDNS `obegr
 ## Rules for the firmware
 
 - Nothing may block the main loop: frames stage every 16 ms (60 fps on `obegraensad-clock`, 33 ms / 30 fps on `obegraensad-simple`) while the Timer1 NMI ISR refreshes BCM planes at ~200 Hz. Animations are timed by `millis()` or their own `update_interval` (never by counting display frames), so changing `bcm_preset` / `display_update_interval` works transparently. No `http_request`, no TLS on the device (details: `components/worker_sync/NOTES.md`).
-- BCM presets (`4bit_30fps`, `6bit_60fps`, `7bit_60fps`, `8bit_60fps`) and custom `bcm_planes`/`bcm_lsb_us` overrides are validated at config time in `components/obegraensad_panel/display.py` (flicker floor ≥ 120 Hz, BCM/FPS ratio ≥ 2.5×, NMI cap ≤ 9,000/s). Details: `BCM_JOURNEY.md`.
+- BCM presets (`4bit_30fps`..`10bit_60fps`, clock default `10bit_60fps` + `tone_curve: cie1931` + `split_msb: true`) and custom `bcm_planes`/`bcm_lsb_us` overrides are validated at config time in `components/obegraensad_panel/display.py` (flicker floor ≥ 120 Hz, BCM/FPS ratio ≥ 2.5×, NMI cap ≤ 9,000/s). Animations draw purely in perceptual `0..255` space (zero panel guards). Details: `BCM_JOURNEY.md`, `BCM_IDEAS_AND_GUIDE.md`.
 - Animations draw only from `render()`; games pause their `update()` after 1 s without `render()` and continue where they stopped.
 - Frames are resent every update on purpose (a glitched frame heals at once). Don't skip unchanged frames without a periodic resend.
 - Keep big constant tables and string literals out of components: on the ESP8266 `.rodata` sits in RAM (see the sine in `components/cube/cube.cpp`).

@@ -30,16 +30,18 @@ LATCH_AND_SHOW -> Pulse CLA (1 µs via ccount), EN = LOW (LEDs ON), wait on_us[p
 
 ### Safe Presets & Compile-Time Validation (`display.py`)
 
-`Canvas::PLANES` is configured at compile time via `-DOBEGRAENSAD_BCM_PLANES=N` (from `bcm_preset` or `bcm_planes` in YAML), so there is zero runtime RAM waste or ISR indirection. `display.py` validates every preset or custom `(bcm_planes, bcm_lsb_us, update_interval)` against four hardware safety invariants: `bcm_lsb_us >= 10 µs`, peak BCM refresh `>= 120 Hz`, `bcm_hz >= 2.5 × animation_fps`, and peak NMI rate `<= 9,000 IRQs/s`.
+`Canvas::PLANES` is configured at compile time via `-DOBEGRAENSAD_BCM_PLANES=N` (from `bcm_preset` or `bcm_planes` in YAML), so there is zero runtime RAM waste or ISR indirection. `display.py` validates every preset or custom `(bcm_planes, bcm_lsb_us, split_msb, update_interval)` against four hardware safety invariants: `bcm_lsb_us >= 4 µs` (with `2..9 µs` pulses timed inline via cycle counter inside `LATCH_AND_SHOW`), peak BCM refresh `>= 120 Hz`, `bcm_hz >= 2.5 × animation_fps`, and peak NMI rate `<= 9,000 IRQs/s`. By default (`split_msb: true`), plane 0 is interleaved as `[p0/2, p1, p0/2, p2..pN-1]` (halving the longest glow pulse with 0 B extra `BcmBuffer` RAM), and `tone_curve: cie1931` maps pure perceptual `0..255` animation values through a `PROGMEM` CIE 1931 lightness LUT (`0 B` DRAM).
 
-| Preset | Planes | Levels | `LSB_US` | Peak BCM Refresh | Default FPS | Full-plane dimming |
+| Preset | Planes | Levels | `LSB_US` | Peak Refresh (`split_msb`) | Default FPS | Dimming Retention (`2 µs` inline floor) |
 |---|---:|---:|---:|---:|---:|---|
-| `4bit_30fps` | 4 | 16 | 320 µs | 197.2 Hz | 30 fps (`33ms`) | 32.0× (down to 3.1%) |
-| `6bit_60fps` | 6 | 64 | 72 µs | 202.3 Hz | 60 fps (`16ms`) | 7.2× (+ plane-drop to 3%) |
-| `7bit_60fps` *(clock default)* | 7 | 128 | 36 µs | 198.1 Hz | 60 fps (`16ms`) | 3.6× (+ plane-drop to 3%) |
-| `8bit_60fps` | 8 | 256 | 20 µs | 177.2 Hz | 60 fps (`16ms`) | 2.0× (+ plane-drop to 3%) |
+| `4bit_30fps` | 4 | 16 | 320 µs | 194.6 Hz | 30 fps (`33ms`) | Full 4-bit to 3.0% |
+| `6bit_60fps` | 6 | 64 | 72 µs | 199.5 Hz | 60 fps (`16ms`) | Full 6-bit to 3.0% |
+| `7bit_60fps` | 7 | 128 | 36 µs | 195.5 Hz | 60 fps (`16ms`) | Full 7-bit to 5.6% (6-bit @ 3%) |
+| `8bit_60fps` | 8 | 256 | 20 µs | 175.1 Hz | 60 fps (`16ms`) | Full 8-bit to 10% (6-bit @ 3%) |
+| `9bit_60fps` | 9 | 512 | 8 µs | 209.7 Hz | 60 fps (`16ms`) | Full 9-bit to 25% (6-bit @ 3%) |
+| **`10bit_60fps`** *(clock default)* | **10** | **1,024** | **4 µs** | **206.6 Hz** (~413 Hz mid) | **60 fps (`16ms`)** | **Full 10-bit to 50% (9b @ 25%, 6b @ 3%)** |
 
-`obegraensad-clock.yaml` runs `7bit_60fps` (`16ms`), while the clock-only `obegraensad-simple.yaml` stays on `4bit_30fps` (`33ms`).
+`obegraensad-clock.yaml` runs `10bit_60fps` + `tone_curve: cie1931` + `split_msb: true` (`16ms`), while the clock-only `obegraensad-simple.yaml` stays on `4bit_30fps` (`33ms`).
 
 ### Timing & Graceful LSB Plane-Drop (`7bit_60fps`: `PLANES = 7`, `LSB_US = 36 µs`, `SETTLE_US = 30 µs`, `SHIFT_US = 38 µs`)
 
