@@ -67,6 +67,12 @@ class WorkerSync : public Component {
 
   // Back to the clock now, and tell the Worker (POST /reset).
   void dismiss();
+  // Immediately show a local firmware animation (e.g. from gamepad L1/R1)
+  // without waiting for the next Worker poll; bumps epoch_ and defers polling
+  // briefly so an accompanying POST /set from the host settles on the Worker.
+  void show_local(int id);
+  // While true (active manual gameplay), ignore Worker TTL expiry (v == 0).
+  void set_hold_active(bool hold) { this->hold_active_ = hold; }
 
  protected:
   enum class Request : uint8_t { NONE, STATE, IMAGE, RESET };
@@ -109,8 +115,9 @@ class WorkerSync : public Component {
   uint32_t next_poll_{0};
   bool reset_pending_{false};
   uint8_t reset_tries_{0};
-  // Bumped by dismiss(): answers to requests started before it are stale.
+  // Bumped by dismiss()/show_local(): answers to requests started before it are stale.
   uint32_t epoch_{0};
+  bool hold_active_{false};
 
   // DNS
   ip_addr_t ip_{};

@@ -68,9 +68,25 @@ void WorkerSync::dismiss() {
   this->image_ = 0;
   this->transition_ = 0;
   this->need_fetch_ = false;
+  this->hold_active_ = false;
   this->epoch_++;  // a /state answer already on its way may still name the old image
   this->reset_pending_ = true;
   this->reset_tries_ = 0;
+}
+
+void WorkerSync::show_local(int id) {
+  if (!this->is_animation_(id))
+    return;
+  this->showing_ = true;
+  this->image_ = id;
+  this->wanted_id_ = id;
+  this->transition_ = 0;
+  this->need_fetch_ = false;
+  this->reset_pending_ = false;
+  this->epoch_++;
+  // Give the companion POST /set from the desktop bridge time to land on the Worker.
+  this->next_poll_ = millis() + 2500u;
+  ESP_LOGD(TAG, "Local switch to animation %d", id);
 }
 
 // ---- DNS -------------------------------------------------------------------
@@ -265,6 +281,8 @@ void WorkerSync::on_state_(const std::string &body) {
   const bool was_showing = this->showing_;
   const int was_image = this->image_;
   if (v == 0) {
+    if (this->hold_active_)
+      return;  // don't drop back to clock while player is actively playing
     this->showing_ = false;
     this->image_ = 0;
     this->transition_ = transition;

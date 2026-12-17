@@ -149,3 +149,4 @@ cython_debug/
 /secrets.yaml
 /.device-builder*
 climate/panel-climate
+gamepad/panel-gamepad

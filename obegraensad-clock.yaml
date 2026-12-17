@@ -18,11 +18,22 @@ esphome:
   name: ${name}
   friendly_name: ${friendly_name}
 
-# Self-playing Tetris (image 9), one tick (move/rotate/fall a row)
-# per update_interval. Pauses while it is not shown.
+# Extra component only for the clock device (requires the desktop gamepad service).
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [ game_input ]
+
+# Playable & self-playing Tetris (image 9); AI ticks every update_interval,
+# manual controller input overrides with playable gravity and returns to AI
+# after 5 s idle. Pauses while it is not shown.
 tetris:
   id: demo_tetris
   update_interval: 90ms
+  ghost: true
+  lock_bleed: false
+  wipe_style: game_boy
 
 # Self-playing Snake (image 10), one move per update_interval. Pauses while
 # it is not shown. Mode: smooth (sub-pixel BCM glide + breathing food) or stepped.
@@ -89,6 +100,16 @@ worker_sync:
   animations: [8, 9, 10, 13, 14, 15, 17]
   disabled: [11]
 
+# Non-blocking LAN UDP receiver for the desktop Bluetooth DS4 gamepad bridge
+# (gamepad/panel-gamepad.service). Routes L1/R1/PS game switching and
+# gameplay input directly to Tetris and Snake.
+game_input:
+  id: gamepad
+  port: 4210
+  tetris_id: demo_tetris
+  snake_id: demo_snake
+  worker_id: worker
+
 script:
   # While an image is shown the panel button dismisses it, otherwise it steps
   # the brightness (the base binary_sensor runs this script).
@@ -98,7 +119,9 @@ script:
           condition:
             lambda: 'return id(worker).showing();'
           then:
-            - lambda: 'id(worker).dismiss();'
+            - lambda: |-
+                id(gamepad).exit_manual();
+                id(worker).dismiss();
           else:
             - script.execute: next_stage
 
@@ -120,7 +143,9 @@ button:
   - platform: template
     name: "Back to Clock"
     on_press:
-      - lambda: 'id(worker).dismiss();'
+      - lambda: |-
+          id(gamepad).exit_manual();
+          id(worker).dismiss();
 
 switch:
   - platform: template
@@ -131,6 +156,40 @@ switch:
       - lambda: 'id(demo_snake).set_smooth(true);'
     turn_off_action:
       - lambda: 'id(demo_snake).set_smooth(false);'
+  - platform: template
+    name: "Tetris Shadow"
+    restore_mode: DISABLED
+    lambda: 'return id(demo_tetris).has_ghost();'
+    turn_on_action:
+      - lambda: 'id(demo_tetris).set_ghost(true);'
+    turn_off_action:
+      - lambda: 'id(demo_tetris).set_ghost(false);'
+  - platform: template
+    name: "Tetris Lock Bleed"
+    restore_mode: DISABLED
+    lambda: 'return id(demo_tetris).has_lock_bleed();'
+    turn_on_action:
+      - lambda: 'id(demo_tetris).set_lock_bleed(true);'
+    turn_off_action:
+      - lambda: 'id(demo_tetris).set_lock_bleed(false);'
+
+select:
+  - platform: template
+    id: tetris_line_clear
+    name: "Tetris Line Clear"
+    options:
+      - "Game Boy"
+      - "NES"
+    optimistic: false
+    lambda: |-
+      return id(demo_tetris).get_wipe_style() == esphome::tetris::Tetris::WipeStyle::NES
+        ? std::string("NES") : std::string("Game Boy");
+    set_action:
+      - lambda: |-
+          id(demo_tetris).set_wipe_style(
+            x == "NES" ? esphome::tetris::Tetris::WipeStyle::NES
+                       : esphome::tetris::Tetris::WipeStyle::GAME_BOY);
+          id(tetris_line_clear).publish_state(x);
 
 number:
   - platform: template

@@ -19,14 +19,16 @@ The panel only makes outbound requests, so it works behind NAT without a broker 
 | `obegraensad-simple.yaml` | Minimal second device: clock and dimming only, no network services |
 | `components/obegraensad_panel/` | Native ESPHome display driver for the panel: logical canvas, rotation, scene transitions (dissolve, wipe, fall, brightness dip), brightness |
 | `components/matrix_rain/` | Matrix code rain animation as its own ESPHome component; shows the time every 30 s |
-| `components/snake/` | Self-playing Snake: eats food, grows (never boxes itself in while it can follow its tail), restarts when stuck or at half the board; 70% tail fade, default `smooth` mode (sub-pixel BCM glide + gently breathing food) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
-| `components/tetris/` | Self-playing Tetris with all seven tetrominoes |
+| `components/snake/` | Playable & self-playing Snake (reverts to AI after 5 s idle): 2-step turn queue in manual play, 70% tail fade, default `smooth` mode (sub-pixel BCM glide + breathing food) or `stepped`, switchable via YAML `mode:` and the `"Snake Smooth"` UI toggle |
+| `components/tetris/` | Playable & self-playing Tetris (reverts to AI after 5 s idle): bright active block over light-gray brick wall, settling fade + optional lock-bleed diffusion, optional landing shadow, selectable Game Boy vs NES line clear |
+| `components/game_input/` | Non-blocking lwIP UDP controller receiver (port 4210, `obegraensad-clock.yaml` only) routing Bluetooth DS4 input to Tetris, Snake, and game selection |
 | `components/life/` | Conway's Game of Life; every new minute the time seeds the board and decays into life |
 | `components/maze/` | A maze carves itself, gets flooded by a BCM light-wave from the entrance and solved from start to finish; unified lit-wall style with YAML options `mode: 8x8` (default, 1 px corridors with Top+Right outer walls) | `7x7` (`wide_7x7: none|centered|random`) | `5x5` (2 px corridors) and `flood_all: true` (default) / `false` |
 | `components/cube/` | Rotating wireframe cube with hidden edges removed |
 | `sim/` | Host simulator: runs the animations on the PC, terminal/GIF output (`sim/README.md`) |
 | `worker/` | Cloudflare Worker: control page, pixel editor, image library, panel state |
 | `climate/` | Go service that shows SwitchBot temperature/humidity on the panel |
+| `gamepad/` | Go service (`panel-gamepad`) bridging a paired Bluetooth DualShock 4 to Tetris and Snake over LAN UDP |
 | `build.sh` | `esphome` wrapper with a shared build cache |
 
 ## What the panel shows
@@ -76,7 +78,7 @@ The Worker URL (`clock-server.mikezter.workers.dev`) is hardcoded in `obegraensa
 
 **Button:** while an image is shown, it dismisses it (back to the clock, `POST /reset`). On the clock it steps the brightness: off → 1 → 5 → 20 → 60 → 239.
 
-**Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0 = off, 1–239 = PWM 17–255/255), on/off switch, `"Snake Smooth"` switch, `"Snake Step"` slider (50–700 ms, default 200 ms), "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
+**Home Assistant / web UI** (`http://<device-ip>`): brightness slider (0–100%), on/off switch, `"Snake Smooth"` switch, `"Snake Step"` slider (50–700 ms, default 200 ms), `"Tetris Shadow"` switch, `"Tetris Lock Bleed"` switch, `"Tetris Line Clear"` select (`Game Boy` / `NES`), "Dimmstufe weiter" and "Back to Clock" buttons, free-heap sensor. OTA works as usual.
 
 To use just the driver in your own config:
 
@@ -133,6 +135,19 @@ systemctl --user reload panel-climate        # show now
 ```
 
 Note: a meter that is connected to the SwitchBot app stops advertising meanwhile.
+
+## Playable Tetris & Snake (Bluetooth DualShock 4)
+
+`gamepad/` is `panel-gamepad`, a pure-Go Linux `evdev` service that auto-detects a paired Sony DualShock 4 (`054c:05c4`/`054c:09cc`) and sends 6-byte UDP packets straight to `obegraensad-clock.local:4210` (`components/game_input/`). Any controller input immediately switches the active game into manual play; after 5 seconds without input, the AI seamlessly resumes from the current board state.
+
+- **Global:** `L1` = Tetris, `R1` = Snake (instant local switch + async Worker `POST /set` with `ttl: 0`), `PS` = Back to Clock.
+- **Tetris:** D-pad / Left Stick = move (DAS/ARR) & soft drop, `Cross` = rotate CW, `Triangle` = rotate CCW (with wall kicks), `Square` / `Up` = hard drop, `Options` = restart.
+- **Snake:** D-pad / Left Stick = steer (2-step turn queue, 180° reversals ignored), `Options` = restart.
+
+```bash
+cd gamepad && go test ./... && go build -o panel-gamepad .
+systemctl --user enable --now panel-gamepad  # unit: gamepad/panel-gamepad.service
+```
 
 ## The driver
 

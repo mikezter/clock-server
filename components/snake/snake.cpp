@@ -117,7 +117,66 @@ void SnakeGame::reset_() {
   this->step_active_ = false;
   this->ate_last_step_ = false;
   this->prev_tail_ = -1;
+  this->turn_count_ = 0;
   this->place_food_();
+}
+
+void SnakeGame::exit_manual() {
+  this->manual_ = false;
+  this->turn_count_ = 0;
+}
+
+void SnakeGame::on_input(Input action) {
+  const uint32_t now = millis();
+  this->last_input_ms_ = now;
+  this->last_render_ = now;  // wake immediately if paused
+  this->manual_ = true;
+
+  if (action == Input::RESTART) {
+    this->reset_();
+    return;
+  }
+  if (action == Input::KEEPALIVE)
+    return;
+
+  const int8_t d = static_cast<int8_t>(action);
+  if (d < 0 || d > 3)
+    return;
+  const int8_t ref = this->turn_count_ > 0 ? this->turn_queue_[this->turn_count_ - 1] : this->dir_;
+  // Ignore redundant direction or 180-degree self-reversal.
+  if (d == ref || (d ^ 2) == ref)
+    return;
+  if (this->turn_count_ < 2)
+    this->turn_queue_[this->turn_count_++] = d;
+}
+
+void SnakeGame::advance_(int c, int8_t dir, int tail) {
+  const bool eats = c == this->food_;
+  this->last_step_ms_ = millis();
+  this->step_active_ = true;
+  this->ate_last_step_ = eats;
+  if (eats) {
+    this->eaten_food_perc_ = this->food_perc_(this->last_step_ms_);
+    this->prev_tail_ = -1;
+    this->len_++;
+  } else {
+    this->prev_tail_ = tail;
+    this->mark_(tail, false);
+  }
+  this->head_ = (this->head_ + 1) % CELLS;
+  this->body_[this->head_] = c;
+  this->mark_(c, true);
+  this->dir_ = dir;
+
+  if (eats) {
+    this->hunger_ = 0;
+    if (this->len_ >= WIN_LEN) {
+      this->food_ = -1;
+      this->pause_ = END_PAUSE_MOVES;
+    } else {
+      this->place_food_();
+    }
+  }
 }
 
 void SnakeGame::place_food_() {
@@ -173,11 +232,41 @@ void SnakeGame::food_distances_(const int *cells, int n, int tail, int *dist) co
 }
 
 void SnakeGame::update() {
-  if (millis() - this->last_render_ > PAUSE_AFTER_MS)
+  const uint32_t now = millis();
+  if (now - this->last_render_ > PAUSE_AFTER_MS)
     return;  // not shown: pause, continue when it is drawn again
+  if (this->manual_ && (now - this->last_input_ms_ >= MANUAL_TIMEOUT_MS))
+    this->exit_manual();
   if (this->pause_ > 0) {
     if (--this->pause_ == 0)
       this->reset_();
+    return;
+  }
+
+  if (this->manual_) {
+    int8_t d = this->dir_;
+    if (this->turn_count_ > 0) {
+      d = this->turn_queue_[0];
+      this->turn_queue_[0] = this->turn_queue_[1];
+      this->turn_count_--;
+    }
+    const int head = this->body_[this->head_];
+    const int nx = (head % W) + DX[d];
+    const int ny = (head / W) + DY[d];
+    if (nx < 0 || nx >= W || ny < 0 || ny >= H) {
+      this->pause_ = END_PAUSE_MOVES;
+      this->turn_count_ = 0;
+      return;
+    }
+    const int c = ny * W + nx;
+    const int tail = this->body_[this->tail_index_()];
+    const bool eats = c == this->food_;
+    if (this->occupied_(c) && !(c == tail && !eats)) {
+      this->pause_ = END_PAUSE_MOVES;
+      this->turn_count_ = 0;
+      return;
+    }
+    this->advance_(c, d, tail);
     return;
   }
 
@@ -250,38 +339,14 @@ void SnakeGame::update() {
     return;
   }
 
-  const int c = cells[best];
-  const bool eats = c == this->food_;
-  this->last_step_ms_ = millis();
-  this->step_active_ = true;
-  this->ate_last_step_ = eats;
-  if (eats) {
-    this->eaten_food_perc_ = this->food_perc_(this->last_step_ms_);
-    this->prev_tail_ = -1;
-    this->len_++;
-  } else {
-    this->prev_tail_ = tail;
-    this->mark_(tail, false);
-  }
-  this->head_ = (this->head_ + 1) % CELLS;
-  this->body_[this->head_] = c;
-  this->mark_(c, true);
-  this->dir_ = dirs[best];
-
-  if (eats) {
-    this->hunger_ = 0;
-    if (this->len_ >= WIN_LEN) {
-      this->food_ = -1;
-      this->pause_ = END_PAUSE_MOVES;
-    } else {
-      this->place_food_();
-    }
-  }
+  this->advance_(cells[best], static_cast<int8_t>(dirs[best]), tail);
 }
 
 void SnakeGame::render(obegraensad_panel::Canvas &canvas) {
   const uint32_t now = millis();
   this->last_render_ = now;
+  if (this->manual_ && (now - this->last_input_ms_ >= MANUAL_TIMEOUT_MS))
+    this->exit_manual();
   const uint16_t tail_idx = this->tail_index_();
 
   if constexpr (obegraensad_panel::Canvas::PLANES > 1) {

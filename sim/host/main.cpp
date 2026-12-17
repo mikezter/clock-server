@@ -13,6 +13,9 @@
 //
 //   animsim [--seed N] [--time HH:MM[:SS] | --no-time] [--frame-ms N]
 //           [--interval NAME=MS] [--snake-mode smooth|stepped]
+//           [--tetris-ghost | --tetris-no-ghost]
+//           [--tetris-bleed | --tetris-no-bleed]
+//           [--tetris-wipe gb|nes]
 //           [--maze-mode 5x5|7x7|8x8] [--maze-7x7-wide none|centered|random]
 //           [--maze-flood-all | --maze-no-flood-all]
 //           [--transition KIND | --no-transitions]
@@ -252,6 +255,23 @@ int main(int argc, char **argv) {
       g_maze.set_flood_all(true);
     } else if (a == "--maze-no-flood-all") {
       g_maze.set_flood_all(false);
+    } else if (a == "--tetris-ghost") {
+      g_tetris.set_ghost(true);
+    } else if (a == "--tetris-no-ghost") {
+      g_tetris.set_ghost(false);
+    } else if (a == "--tetris-bleed") {
+      g_tetris.set_lock_bleed(true);
+    } else if (a == "--tetris-no-bleed") {
+      g_tetris.set_lock_bleed(false);
+    } else if (a == "--tetris-wipe") {
+      std::string v = value();
+      if (v == "gb" || v == "game_boy") {
+        g_tetris.set_wipe_style(esphome::tetris::Tetris::WipeStyle::GAME_BOY);
+      } else if (v == "nes") {
+        g_tetris.set_wipe_style(esphome::tetris::Tetris::WipeStyle::NES);
+      } else {
+        die("--tetris-wipe needs gb or nes, got %s", v.c_str());
+      }
     } else {
       die("unknown argument %s", a.c_str());
     }

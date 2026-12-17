@@ -38,6 +38,8 @@ namespace snake {
 // The game only plays while it is drawn; hidden, it pauses.
 class SnakeGame : public PollingComponent {
  public:
+  enum class Input : uint8_t { UP = 0, RIGHT = 1, DOWN = 2, LEFT = 3, RESTART, KEEPALIVE };
+
   void setup() override;
   void update() override;  // one move
   void dump_config() override;
@@ -46,6 +48,10 @@ class SnakeGame : public PollingComponent {
   bool is_smooth() const { return this->smooth_; }
   void set_step_ms(uint32_t ms);
   uint32_t get_step_ms() const { return this->get_update_interval(); }
+
+  void on_input(Input action);
+  bool is_manual() const { return this->manual_; }
+  void exit_manual();
 
   // Draw the current state into the panel's canvas; call from the display
   // lambda on every frame while Snake is shown.
@@ -61,6 +67,7 @@ class SnakeGame : public PollingComponent {
   static constexpr uint16_t HUNGRY_MOVES = 50;
   static constexpr uint16_t STARVING_MOVES = 100;
   static constexpr uint32_t PAUSE_AFTER_MS = 1000;
+  static constexpr uint32_t MANUAL_TIMEOUT_MS = 5000;
   static constexpr uint32_t MIN_STEP_MS = 50;
   static constexpr uint8_t TAIL_FADE_PCT = 70;
   static constexpr uint8_t TAIL_MIN_PERC = 78;       // perceptual tail-tip floor
@@ -74,6 +81,7 @@ class SnakeGame : public PollingComponent {
 
   void reset_();
   void place_food_();
+  void advance_(int c, int8_t dir, int tail);
   uint16_t tail_index_() const { return (head_ + CELLS - len_ + 1) % CELLS; }
   bool occupied_(int c) const { return (this->occ_[c / W] >> (c % W)) & 1; }
   void mark_(int c, bool on);
@@ -99,6 +107,12 @@ class SnakeGame : public PollingComponent {
   int16_t prev_tail_{-1};  // cell vacated on the last non-eating move (-1 = none)
   uint8_t eaten_food_perc_{FOOD_MAX_PERC};
   uint32_t last_step_ms_{0};
+
+  // Manual play state (reverts to AI after MANUAL_TIMEOUT_MS without input).
+  bool manual_{false};
+  uint32_t last_input_ms_{0};
+  int8_t turn_queue_[2]{-1, -1};
+  uint8_t turn_count_{0};
 };
 
 }  // namespace snake

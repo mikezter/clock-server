@@ -29,28 +29,6 @@ static constexpr Shape SHAPES[7] = {
     {3, {{2, 0}, {0, 1}, {1, 1}, {2, 1}}},  // L
 };
 
-// Distinguishable perceptual greyscale "colors" (0..255) for I O T S Z J L.
-// Kept in 112..232 so every piece is clearly readable without going too dark,
-// leaving headroom up to 255 for the active piece, lock flash, and line clears.
-static constexpr uint8_t PIECE_SHADE[7] = {
-    232,  // I
-    212,  // O
-    190,  // T
-    130,  // S
-    112,  // Z
-    150,  // J
-    170,  // L
-};
-
-static inline uint8_t active_shade(uint8_t type) {
-  const uint16_t s = static_cast<uint16_t>(PIECE_SHADE[type]) + 24u;
-  return s > 255u ? 255u : static_cast<uint8_t>(s);
-}
-
-static inline uint8_t piece_shade_from_color(uint8_t c) {
-  return (c >= 1 && c <= 7) ? PIECE_SHADE[c - 1] : 0u;
-}
-
 static inline uint32_t smooth256(uint32_t u) {
   if (u >= 256u)
     return 256u;
@@ -75,18 +53,48 @@ void Tetris::setup() { this->new_game_(); }
 
 void Tetris::dump_config() {
   ESP_LOGCONFIG(TAG, "Tetris:");
+  ESP_LOGCONFIG(TAG, "  Shadow (ghost): %s", this->ghost_ ? "ON" : "OFF");
+  ESP_LOGCONFIG(TAG, "  Lock bleed: %s", this->lock_bleed_ ? "ON" : "OFF");
+  ESP_LOGCONFIG(TAG, "  Line clear: %s", this->wipe_style_ == WipeStyle::GAME_BOY ? "Game Boy" : "NES");
   LOG_UPDATE_INTERVAL(this);
+}
+
+uint32_t Tetris::wipe_duration_ms_() const {
+  return this->wipe_style_ == WipeStyle::GAME_BOY ? WIPE_GB_TOTAL_MS : WIPE_NES_TOTAL_MS;
+}
+
+uint32_t Tetris::manual_gravity_ms_() const {
+  const uint32_t level = this->lines_cleared_ / 5u;
+  const uint32_t dec = level * 20u;
+  if (dec >= MANUAL_GRAVITY_START_MS - MANUAL_GRAVITY_MIN_MS)
+    return MANUAL_GRAVITY_MIN_MS;
+  return MANUAL_GRAVITY_START_MS - dec;
+}
+
+uint8_t Tetris::wall_shade_(int x, int y) const {
+  const uint16_t g = this->glow_[y][x];
+  if (g == 0u)
+    return WALL_LEVEL;
+  const uint32_t span = static_cast<uint32_t>(ACTIVE_LEVEL - WALL_LEVEL);
+  const uint32_t extra = (span * g + (GLOW_MAX / 2u)) / GLOW_MAX;
+  const uint32_t v = WALL_LEVEL + extra;
+  return v > 255u ? 255u : static_cast<uint8_t>(v);
 }
 
 void Tetris::new_game_() {
   memset(this->rows_, 0, sizeof(this->rows_));
-  memset(this->color_, 0, sizeof(this->color_));
-  memset(this->sink_bottom_, 0, sizeof(this->sink_bottom_));
+  memset(this->glow_, 0, sizeof(this->glow_));
+  this->sink_bottom_row_ = 0;
   this->bag_pos_ = 7;
+  this->full_rows_ = 0;
+  this->lines_cleared_ = 0;
   this->slide_interp_ = false;
   this->sink_interp_ = false;
-  this->lock_count_ = 0;
-  this->lock_ms_ = 0;
+  this->glow_active_ = false;
+  this->lock_delay_active_ = false;
+  this->lock_resets_ = 0;
+  this->last_glow_ms_ = millis();
+  this->last_gravity_ms_ = millis();
   this->spawn_();
 }
 
@@ -123,7 +131,20 @@ void Tetris::spawn_() {
   this->prev_px_ = this->px_;
   this->prev_py_ = this->py_;
   this->slide_interp_ = false;
-  if (!this->fits_(this->type_, 0, this->px_, this->py_) || !this->plan_()) {
+  this->lock_delay_active_ = false;
+  this->lock_resets_ = 0;
+  this->last_gravity_ms_ = millis();
+
+  if (!this->fits_(this->type_, 0, this->px_, this->py_)) {
+    this->phase_ = Phase::GAME_OVER;
+    this->timer_ = 0;
+    return;
+  }
+  if (this->manual_) {
+    this->phase_ = Phase::DROP;
+    return;
+  }
+  if (!this->plan_()) {
     this->phase_ = Phase::GAME_OVER;
     this->timer_ = 0;
     return;
@@ -207,33 +228,336 @@ bool Tetris::plan_() {
   return found;
 }
 
+// Plan the best reachable placement starting from the piece's current
+// (px_, py_, rot_), used when the AI takes control back after manual timeout.
+void Tetris::plan_from_current_() {
+  const int sx = this->px_;
+  bool found = false;
+  int best = 0;
+  this->target_rot_ = this->rot_;
+  this->target_x_ = this->px_;
+
+  for (uint8_t step = 0; step < 4; step++) {
+    const uint8_t rot = static_cast<uint8_t>((this->rot_ + step) & 3u);
+    if (!this->fits_(this->type_, rot, sx, this->py_))
+      break;
+    for (int dir = -1; dir <= 1; dir += 2) {
+      for (int x = (dir < 0 ? sx : sx + 1); this->fits_(this->type_, rot, x, this->py_); x += dir) {
+        int y = this->py_;
+        while (this->fits_(this->type_, rot, x, y + 1))
+          y++;
+        uint16_t rows[H];
+        memcpy(rows, this->rows_, sizeof(rows));
+        for (int i = 0; i < 4; i++) {
+          int cx, cy;
+          cell(this->type_, rot, i, cx, cy);
+          if (y + cy >= 0)
+            rows[y + cy] |= 1u << (x + cx);
+        }
+        int s = this->score_(rows) + (int) (random_uint32() % NOISE);
+        if (!found || s > best) {
+          found = true;
+          best = s;
+          this->target_rot_ = rot;
+          this->target_x_ = x;
+        }
+      }
+    }
+  }
+  this->phase_ = Phase::MOVE;
+}
+
 void Tetris::lock_() {
-  this->lock_count_ = 0;
-  this->lock_type_ = this->type_;
-  this->lock_ms_ = millis();
+  const uint32_t now = millis();
+  this->lock_delay_active_ = false;
+  this->lock_resets_ = 0;
+  this->slide_interp_ = false;
+
   for (int i = 0; i < 4; i++) {
     int x, y;
     cell(this->type_, this->rot_, i, x, y);
     const int gx = this->px_ + x;
     const int gy = this->py_ + y;
     if (gy >= 0 && gy < H && gx >= 0 && gx < W) {
-      this->rows_[gy] |= 1u << gx;
-      this->color_[gy][gx] = static_cast<uint8_t>(this->type_ + 1u);
-      this->lock_cells_[this->lock_count_++] = static_cast<uint8_t>(gy * W + gx);
+      this->rows_[gy] |= static_cast<uint16_t>(1u << gx);
+      this->glow_[gy][gx] = GLOW_MAX;
+      this->glow_active_ = true;
     }
   }
+  this->last_glow_ms_ = now;
+
   this->full_rows_ = 0;
-  for (int y = 0; y < H; y++)
+  for (int y = 0; y < H; y++) {
     if (this->rows_[y] == 0xFFFF)
-      this->full_rows_ |= 1u << y;
+      this->full_rows_ |= static_cast<uint16_t>(1u << y);
+  }
   if (this->full_rows_) {
     this->phase_ = Phase::WIPE;
-    this->timer_ = 0;
-    this->wipe_start_ms_ = millis();
-    this->lock_count_ = 0;
-    this->slide_interp_ = false;
+    this->wipe_start_ms_ = now;
   } else {
     this->spawn_();
+  }
+}
+
+void Tetris::collapse_wipe_() {
+  int n = H;
+  uint16_t cleared = 0;
+  for (int y = H - 1; y >= 0; y--) {
+    if (!(this->full_rows_ & (1u << y))) {
+      --n;
+      this->rows_[n] = this->rows_[y];
+      if (n != y)
+        memcpy(this->glow_[n], this->glow_[y], sizeof(this->glow_[n]));
+    } else {
+      cleared++;
+    }
+  }
+  while (n > 0) {
+    --n;
+    this->rows_[n] = 0;
+    memset(this->glow_[n], 0, sizeof(this->glow_[n]));
+  }
+  this->lines_cleared_ = static_cast<uint16_t>(this->lines_cleared_ + cleared);
+  this->full_rows_ = 0;
+  this->spawn_();
+}
+
+void Tetris::step_wipe_(uint32_t now) {
+  if (this->phase_ != Phase::WIPE)
+    return;
+  if (now - this->wipe_start_ms_ >= this->wipe_duration_ms_())
+    this->collapse_wipe_();
+}
+
+void Tetris::touch_lock_delay_(uint32_t now) {
+  if (!this->fits_(this->type_, this->rot_, this->px_, this->py_ + 1)) {
+    if (!this->lock_delay_active_) {
+      this->lock_delay_active_ = true;
+      this->lock_delay_start_ms_ = now;
+    } else if (this->lock_resets_ < MAX_LOCK_RESETS) {
+      this->lock_delay_start_ms_ = now;
+      this->lock_resets_++;
+    }
+  } else {
+    this->lock_delay_active_ = false;
+  }
+}
+
+void Tetris::exit_manual() {
+  if (!this->manual_)
+    return;
+  this->manual_ = false;
+  this->lock_delay_active_ = false;
+  if (this->phase_ == Phase::MOVE || this->phase_ == Phase::DROP)
+    this->plan_from_current_();
+}
+
+void Tetris::on_input(Input action) {
+  const uint32_t now = millis();
+  this->last_input_ms_ = now;
+  this->last_render_ = now;  // wake immediately if paused
+
+  if (!this->manual_) {
+    this->manual_ = true;
+    this->last_gravity_ms_ = now;
+    this->lock_delay_active_ = false;
+    this->lock_resets_ = 0;
+    if (this->phase_ == Phase::MOVE)
+      this->phase_ = Phase::DROP;
+  }
+
+  if (action == Input::RESTART) {
+    this->new_game_();
+    return;
+  }
+  if (action == Input::KEEPALIVE)
+    return;
+  if (this->phase_ != Phase::MOVE && this->phase_ != Phase::DROP)
+    return;
+
+  switch (action) {
+    case Input::LEFT:
+    case Input::RIGHT: {
+      const int dx = action == Input::LEFT ? -1 : 1;
+      if (this->fits_(this->type_, this->rot_, this->px_ + dx, this->py_)) {
+        this->prev_px_ = this->px_;
+        this->prev_py_ = this->py_;
+        this->px_ = static_cast<int8_t>(this->px_ + dx);
+        this->slide_interp_ = true;
+        this->slide_start_ms_ = now;
+        this->slide_dur_ms_ = MANUAL_SLIDE_MS;
+        this->touch_lock_delay_(now);
+      }
+      break;
+    }
+
+    case Input::ROTATE_CW:
+    case Input::ROTATE_CCW: {
+      const uint8_t next_rot = static_cast<uint8_t>(
+          (this->rot_ + (action == Input::ROTATE_CW ? 1u : 3u)) & 3u);
+      // Basic wall kicks: in-place, +/-1, +/-2 horizontally, then 1 row up.
+      static constexpr int8_t KICKS[6][2] = {{0, 0}, {-1, 0}, {1, 0}, {-2, 0}, {2, 0}, {0, -1}};
+      for (const auto &k : KICKS) {
+        if (this->fits_(this->type_, next_rot, this->px_ + k[0], this->py_ + k[1])) {
+          this->rot_ = next_rot;
+          this->px_ = static_cast<int8_t>(this->px_ + k[0]);
+          this->py_ = static_cast<int8_t>(this->py_ + k[1]);
+          this->prev_px_ = this->px_;
+          this->prev_py_ = this->py_;
+          this->slide_interp_ = false;
+          this->touch_lock_delay_(now);
+          break;
+        }
+      }
+      break;
+    }
+
+    case Input::DOWN: {
+      if (this->fits_(this->type_, this->rot_, this->px_, this->py_ + 1)) {
+        this->prev_px_ = this->px_;
+        this->prev_py_ = this->py_;
+        this->py_++;
+        this->slide_interp_ = true;
+        this->slide_start_ms_ = now;
+        this->slide_dur_ms_ = MANUAL_SLIDE_MS;
+        this->last_gravity_ms_ = now;
+        this->lock_delay_active_ = false;
+      } else {
+        this->lock_();
+      }
+      break;
+    }
+
+    case Input::HARD_DROP: {
+      while (this->fits_(this->type_, this->rot_, this->px_, this->py_ + 1))
+        this->py_++;
+      this->lock_();
+      break;
+    }
+
+    case Input::RESTART:
+    case Input::KEEPALIVE:
+      break;
+  }
+}
+
+void Tetris::step_manual_(uint32_t now) {
+  if (!this->manual_)
+    return;
+  if (now - this->last_input_ms_ >= MANUAL_TIMEOUT_MS) {
+    this->exit_manual();
+    return;
+  }
+  if (this->phase_ != Phase::MOVE && this->phase_ != Phase::DROP)
+    return;
+
+  if (!this->fits_(this->type_, this->rot_, this->px_, this->py_ + 1)) {
+    if (!this->lock_delay_active_) {
+      this->lock_delay_active_ = true;
+      this->lock_delay_start_ms_ = now;
+    } else if (now - this->lock_delay_start_ms_ >= LOCK_DELAY_MS) {
+      this->lock_();
+    }
+    return;
+  }
+
+  this->lock_delay_active_ = false;
+  if (now - this->last_gravity_ms_ >= this->manual_gravity_ms_()) {
+    this->last_gravity_ms_ = now;
+    this->prev_px_ = this->px_;
+    this->prev_py_ = this->py_;
+    this->py_++;
+    this->slide_interp_ = true;
+    this->slide_start_ms_ = now;
+    this->slide_dur_ms_ = MANUAL_SLIDE_MS;
+  }
+}
+
+void Tetris::step_glow_(uint32_t now) {
+  if (!this->glow_active_) {
+    this->last_glow_ms_ = now;
+    return;
+  }
+  const uint32_t dt = now - this->last_glow_ms_;
+  if (dt < GLOW_STEP_MS)
+    return;
+  if (dt > 500u) {
+    // Resuming after being hidden/paused: advance smoothly without a big jump.
+    this->last_glow_ms_ = now;
+    return;
+  }
+
+  uint32_t steps = dt / GLOW_STEP_MS;
+  if (steps > 4u)
+    steps = 4u;
+  this->last_glow_ms_ += steps * GLOW_STEP_MS;
+
+  for (uint32_t s = 0; s < steps; s++) {
+    bool any = false;
+    if (!this->lock_bleed_) {
+      // Settling in place: newly landed piece darkens smoothly into WALL_LEVEL.
+      for (int y = 0; y < H; y++) {
+        const uint16_t row = this->rows_[y];
+        if (row == 0u) {
+          memset(this->glow_[y], 0, sizeof(this->glow_[y]));
+          continue;
+        }
+        for (int x = 0; x < W; x++) {
+          if (!(row & (1u << x))) {
+            this->glow_[y][x] = 0u;
+            continue;
+          }
+          uint16_t g = this->glow_[y][x];
+          if (g == 0u)
+            continue;
+          g = static_cast<uint16_t>((static_cast<uint32_t>(g) * 234u) >> 8);
+          if (g < 16u)
+            g = 0u;
+          else
+            any = true;
+          this->glow_[y][x] = g;
+        }
+      }
+    } else {
+      // Diffusion bleed: excess whiteness spreads across occupied wall bricks
+      // only (insulated from empty air) and vanishes into the wall.
+      uint16_t next[H][W]{};
+      for (int y = 0; y < H; y++) {
+        const uint16_t row = this->rows_[y];
+        if (row == 0u)
+          continue;
+        for (int x = 0; x < W; x++) {
+          if (!(row & (1u << x)))
+            continue;
+          const int32_t g = this->glow_[y][x];
+          int32_t diff = 0;
+          if (x > 0 && (row & (1u << (x - 1))))
+            diff += static_cast<int32_t>(this->glow_[y][x - 1]) - g;
+          if (x + 1 < W && (row & (1u << (x + 1))))
+            diff += static_cast<int32_t>(this->glow_[y][x + 1]) - g;
+          if (y > 0 && (this->rows_[y - 1] & (1u << x)))
+            diff += static_cast<int32_t>(this->glow_[y - 1][x]) - g;
+          if (y + 1 < H && (this->rows_[y + 1] & (1u << x)))
+            diff += static_cast<int32_t>(this->glow_[y + 1][x]) - g;
+
+          int32_t v = g + ((diff * 46) >> 8);
+          if (v < 0)
+            v = 0;
+          v = (v * 242) >> 8;
+          if (v < 16)
+            v = 0;
+          else if (v > GLOW_MAX)
+            v = GLOW_MAX;
+          if (v > 0)
+            any = true;
+          next[y][x] = static_cast<uint16_t>(v);
+        }
+      }
+      memcpy(this->glow_, next, sizeof(this->glow_));
+    }
+    this->glow_active_ = any;
+    if (!any)
+      break;
   }
 }
 
@@ -244,12 +568,26 @@ void Tetris::update() {
   this->last_tick_ms_ = now;
   this->sink_interp_ = false;
 
+  if (this->phase_ == Phase::WIPE) {
+    this->step_wipe_(now);
+    return;
+  }
+
+  if (this->manual_) {
+    this->step_manual_(now);
+    // In manual mode, MOVE/DROP are driven by on_input() + step_manual_();
+    // GAME_OVER and SINK still advance on the standard polling cadence below.
+    if (this->manual_ && (this->phase_ == Phase::MOVE || this->phase_ == Phase::DROP))
+      return;
+  }
+
+  const uint32_t interval = this->get_update_interval();
   switch (this->phase_) {
     case Phase::MOVE:
       // One step per tick: rotate first, then slide (the plan checked that
       // every step fits). Once in place, fall in the same tick.
       if (this->rot_ != this->target_rot_) {
-        this->rot_++;
+        this->rot_ = static_cast<uint8_t>((this->rot_ + 1u) & 3u);
         this->prev_px_ = this->px_;
         this->prev_py_ = this->py_;
         this->slide_interp_ = false;
@@ -258,8 +596,10 @@ void Tetris::update() {
       if (this->px_ != this->target_x_) {
         this->prev_px_ = this->px_;
         this->prev_py_ = this->py_;
-        this->px_ += this->px_ < this->target_x_ ? 1 : -1;
+        this->px_ = static_cast<int8_t>(this->px_ + (this->px_ < this->target_x_ ? 1 : -1));
         this->slide_interp_ = true;
+        this->slide_start_ms_ = now;
+        this->slide_dur_ms_ = interval > 0u ? interval : 90u;
         return;
       }
       this->phase_ = Phase::DROP;
@@ -270,32 +610,14 @@ void Tetris::update() {
         this->prev_py_ = this->py_;
         this->py_++;
         this->slide_interp_ = true;
+        this->slide_start_ms_ = now;
+        this->slide_dur_ms_ = interval > 0u ? interval : 90u;
       } else {
         this->lock_();
       }
       return;
 
     case Phase::WIPE:
-      if (++this->timer_ < WIPE_TICKS)
-        return;
-      {  // collapse: keep the rows that were not full, stacked at the bottom
-        int n = H;
-        for (int y = H - 1; y >= 0; y--) {
-          if (!(this->full_rows_ & (1u << y))) {
-            --n;
-            this->rows_[n] = this->rows_[y];
-            if (n != y)
-              memcpy(this->color_[n], this->color_[y], W);
-          }
-        }
-        while (n > 0) {
-          --n;
-          this->rows_[n] = 0;
-          memset(this->color_[n], 0, W);
-        }
-      }
-      this->full_rows_ = 0;
-      this->spawn_();
       return;
 
     case Phase::GAME_OVER:
@@ -304,23 +626,18 @@ void Tetris::update() {
       return;
 
     case Phase::SINK: {  // the stack sinks smoothly out of the bottom, one row per tick
-      memcpy(this->sink_bottom_, this->color_[H - 1], W);
+      this->sink_bottom_row_ = this->rows_[H - 1];
       bool empty = true;
       for (int y = H - 1; y > 0; y--) {
         this->rows_[y] = this->rows_[y - 1];
-        memcpy(this->color_[y], this->color_[y - 1], W);
+        memcpy(this->glow_[y], this->glow_[y - 1], sizeof(this->glow_[y]));
         empty &= this->rows_[y] == 0;
       }
       this->rows_[0] = 0;
-      memset(this->color_[0], 0, W);
+      memset(this->glow_[0], 0, sizeof(this->glow_[0]));
       this->sink_interp_ = true;
-      if (empty) {
-        bool bottom_has = false;
-        for (int x = 0; x < W; x++)
-          bottom_has |= this->sink_bottom_[x] != 0;
-        if (!bottom_has)
-          this->new_game_();
-      }
+      if (empty && this->sink_bottom_row_ == 0)
+        this->new_game_();
       return;
     }
   }
@@ -329,105 +646,116 @@ void Tetris::update() {
 void Tetris::render(obegraensad_panel::Canvas &canvas) {
   const uint32_t now = millis();
   this->last_render_ = now;
-  const uint32_t interval = this->get_update_interval();
-  uint32_t u = 256u;
-  if (interval > 0u) {
-    const uint32_t elapsed = now - this->last_tick_ms_;
-    u = elapsed < interval ? (elapsed * 256u) / interval : 256u;
-  }
 
-  // 1. Locked stack (with smooth SINK glide or glowing outward WIPE).
-  if (this->phase_ == Phase::SINK && this->sink_interp_ && u < 256u) {
-    const uint32_t inv = 256u - u;
-    for (int y = 0; y < H; y++) {
-      for (int x = 0; x < W; x++) {
-        // Cell color_[y][x] is gliding from y-1 into y; row below came from y.
-        const uint8_t cur = piece_shade_from_color(this->color_[y][x]);
-        const uint8_t prev = piece_shade_from_color(y + 1 < H ? this->color_[y + 1][x] : this->sink_bottom_[x]);
-        const uint8_t v = static_cast<uint8_t>((cur * u + prev * inv + 128u) >> 8);
-        if (v > 0)
-          canvas.set(x, y, v);
-      }
+  // Advance millis()-timed state at 60 fps precision.
+  this->step_wipe_(now);
+  this->step_manual_(now);
+  this->step_glow_(now);
+
+  // 1. SINK transition (smooth vertical glide of uniform light-gray wall).
+  if (this->phase_ == Phase::SINK && this->sink_interp_) {
+    const uint32_t interval = this->get_update_interval();
+    uint32_t u = 256u;
+    if (interval > 0u) {
+      const uint32_t elapsed = now - this->last_tick_ms_;
+      u = elapsed < interval ? (elapsed * 256u) / interval : 256u;
     }
-    return;
+    if (u < 256u) {
+      const uint32_t inv = 256u - u;
+      for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+          const uint8_t cur = (this->rows_[y] & (1u << x)) ? this->wall_shade_(x, y) : 0u;
+          const uint8_t prev =
+              (y + 1 < H) ? ((this->rows_[y + 1] & (1u << x)) ? this->wall_shade_(x, y + 1) : 0u)
+                          : ((this->sink_bottom_row_ & (1u << x)) ? WALL_LEVEL : 0u);
+          const uint8_t v = static_cast<uint8_t>((cur * u + prev * inv + 128u) >> 8);
+          if (v > 0)
+            canvas.set(x, y, v);
+        }
+      }
+      return;
+    }
   }
 
-  const uint32_t total_wipe_ms = interval > 0u ? (static_cast<uint32_t>(WIPE_TICKS) * interval) : 720u;
-  // Wipe position in 8.8 fixed point: 0..(8*256), sweeping outward from center (between x=7 and x=8).
-  uint32_t wipe_pos_256 = 0u;
-  if (this->phase_ == Phase::WIPE) {
-    const uint32_t we = now - this->wipe_start_ms_;
-    wipe_pos_256 = we < total_wipe_ms ? (we * (W / 2) * 256u) / total_wipe_ms : (W / 2) * 256u;
+  // 2. Settled brick wall (light gray + settling darken / bleed + line-clear animation).
+  const uint32_t we = (this->phase_ == Phase::WIPE) ? (now - this->wipe_start_ms_) : 0u;
+  uint8_t gb_wipe_shade = 0u;
+  if (this->phase_ == Phase::WIPE && this->wipe_style_ == WipeStyle::GAME_BOY) {
+    if (we < WIPE_GB_BLINK_MS) {
+      // 3 smooth-faded blinks of 300 ms each (255 -> 18 -> 255).
+      const uint32_t ph = we % 300u;
+      const uint32_t tri = ph < 150u ? ((150u - ph) * 256u) / 150u : ((ph - 150u) * 256u) / 150u;
+      const uint32_t s = smooth256(tri);
+      gb_wipe_shade = static_cast<uint8_t>(18u + (((255u - 18u) * s) >> 8));
+    } else if (we < WIPE_GB_TOTAL_MS) {
+      // Final smooth fade-out before collapse.
+      const uint32_t rem = 256u - ((we - WIPE_GB_BLINK_MS) * 256u) / WIPE_GB_FADEOUT_MS;
+      gb_wipe_shade = static_cast<uint8_t>((255u * smooth256(rem)) >> 8);
+    }
   }
 
   for (int y = 0; y < H; y++) {
-    uint16_t row = this->rows_[y];
-    if (row == 0)
+    const uint16_t row = this->rows_[y];
+    if (row == 0u)
       continue;
-    const bool wiping = (this->phase_ == Phase::WIPE) && ((this->full_rows_ & (1u << y)) != 0);
+    const bool wiping = (this->phase_ == Phase::WIPE) && ((this->full_rows_ & (1u << y)) != 0u);
     for (int x = 0; x < W; x++) {
       if (!(row & (1u << x)))
         continue;
-      uint8_t shade = piece_shade_from_color(this->color_[y][x]);
+      uint8_t shade = this->wall_shade_(x, y);
       if (wiping) {
-        // Distance from center in cells: x=7 or 8 -> 0, x=0 or 15 -> 7.
-        const uint32_t dist_256 = static_cast<uint32_t>(x < W / 2 ? (W / 2 - 1 - x) : (x - W / 2)) * 256u;
-        if (wipe_pos_256 >= dist_256 + 256u) {
-          continue;  // already swept dark
-        } else if (wipe_pos_256 > dist_256) {
-          // Glowing leading edge fading smoothly from 255 -> 0 across this cell.
-          const uint32_t rem = 256u - (wipe_pos_256 - dist_256);
-          shade = static_cast<uint8_t>((255u * smooth256(rem)) >> 8);
+        if (this->wipe_style_ == WipeStyle::GAME_BOY) {
+          shade = gb_wipe_shade;
         } else {
-          // Highlight upcoming cells in the full row brightly before sweep hits them.
-          shade = static_cast<uint8_t>(shade + (((255u - shade) * 180u) >> 8));
+          // NES center-outward sweep with trailing glowing afterglow.
+          const uint32_t dist = static_cast<uint32_t>(x < W / 2 ? (W / 2 - 1 - x) : (x - W / 2));
+          const uint32_t hit_ms = (dist * WIPE_NES_SWEEP_MS) / (W / 2);
+          if (we < hit_ms) {
+            shade = 224u;
+          } else {
+            const uint32_t since = we - hit_ms;
+            if (since < WIPE_NES_AFTERGLOW_MS) {
+              const uint32_t rem = 256u - (since * 256u) / WIPE_NES_AFTERGLOW_MS;
+              shade = static_cast<uint8_t>((255u * smooth256(rem)) >> 8);
+            } else {
+              shade = 0u;
+            }
+          }
         }
       }
-      if (shade > 0)
+      if (shade > 0u)
         canvas.set(x, y, shade);
     }
   }
 
-  // 2. Smooth lock-in flash: freshly landed piece settles from 255 -> its stack shade.
-  if (this->lock_count_ > 0 && this->phase_ != Phase::WIPE) {
-    const uint32_t age = now - this->lock_ms_;
-    if (age < LOCK_FLASH_MS) {
-      const uint32_t rem = smooth256(256u - (age * 256u) / LOCK_FLASH_MS);
-      const uint8_t base = PIECE_SHADE[this->lock_type_];
-      const uint8_t flash = static_cast<uint8_t>(base + (((255u - base) * rem) >> 8));
-      for (uint8_t i = 0; i < this->lock_count_; i++) {
-        const int gx = this->lock_cells_[i] % W;
-        const int gy = this->lock_cells_[i] / W;
-        if (this->rows_[gy] & (1u << gx))
-          canvas.set(gx, gy, flash);
-      }
-    } else {
-      this->lock_count_ = 0;
-    }
-  }
-
-  // 3. Subtle ghost landing preview + active falling piece (smooth 60 fps glide).
+  // 3. Optional shadow (ghost landing preview) + brightest active falling piece.
   if (this->phase_ == Phase::MOVE || this->phase_ == Phase::DROP) {
-    int gy = this->py_;
-    while (this->fits_(this->type_, this->rot_, this->px_, gy + 1))
-      gy++;
-    if (gy > this->py_) {
-      for (int i = 0; i < 4; i++) {
-        int cx, cy;
-        cell(this->type_, this->rot_, i, cx, cy);
-        const int x = this->px_ + cx;
-        const int y = gy + cy;
-        if (y >= 0 && y < H && x >= 0 && x < W)
-          canvas.set_max(x, y, GHOST_LEVEL);
+    if (this->ghost_) {
+      int gy = this->py_;
+      while (this->fits_(this->type_, this->rot_, this->px_, gy + 1))
+        gy++;
+      if (gy > this->py_) {
+        for (int i = 0; i < 4; i++) {
+          int cx, cy;
+          cell(this->type_, this->rot_, i, cx, cy);
+          const int x = this->px_ + cx;
+          const int y = gy + cy;
+          if (y >= 0 && y < H && x >= 0 && x < W)
+            canvas.set_max(x, y, GHOST_LEVEL);
+        }
       }
     }
 
-    const uint8_t shade = active_shade(this->type_);
+    uint32_t u = 256u;
+    if (this->slide_interp_ && this->slide_dur_ms_ > 0u) {
+      const uint32_t elapsed = now - this->slide_start_ms_;
+      u = elapsed < this->slide_dur_ms_ ? (elapsed * 256u) / this->slide_dur_ms_ : 256u;
+    }
+
     if (this->slide_interp_ && u < 256u) {
       const uint32_t s = smooth256(u);
-      const uint8_t cur_v = static_cast<uint8_t>((shade * s + 128u) >> 8);
-      const uint8_t prev_v = static_cast<uint8_t>((shade * (256u - s) + 128u) >> 8);
-      // Draw overlapping cells at full shade, leading cells ramping in, trailing ramping out.
+      const uint8_t cur_v = static_cast<uint8_t>((ACTIVE_LEVEL * s + 128u) >> 8);
+      const uint8_t prev_v = static_cast<uint8_t>((ACTIVE_LEVEL * (256u - s) + 128u) >> 8);
       for (int i = 0; i < 4; i++) {
         int cx, cy;
         cell(this->type_, this->rot_, i, cx, cy);
@@ -440,7 +768,7 @@ void Tetris::render(obegraensad_panel::Canvas &canvas) {
         if (ny >= 0 && ny < H && nx >= 0 && nx < W)
           canvas.set_max(nx, ny, cur_v);
       }
-      // Keep cells occupied in both prev and current positions rock-solid at full shade.
+      // Keep cells occupied in both prev and current positions rock-solid at 255.
       for (int i = 0; i < 4; i++) {
         int cx, cy;
         cell(this->type_, this->rot_, i, cx, cy);
@@ -452,7 +780,7 @@ void Tetris::render(obegraensad_panel::Canvas &canvas) {
           int ox, oy;
           cell(this->type_, this->rot_, j, ox, oy);
           if (this->prev_px_ + ox == nx && this->prev_py_ + oy == ny) {
-            canvas.set_max(nx, ny, shade);
+            canvas.set_max(nx, ny, ACTIVE_LEVEL);
             break;
           }
         }
@@ -464,7 +792,7 @@ void Tetris::render(obegraensad_panel::Canvas &canvas) {
         const int x = this->px_ + cx;
         const int y = this->py_ + cy;
         if (y >= 0 && y < H && x >= 0 && x < W)
-          canvas.set_max(x, y, shade);
+          canvas.set_max(x, y, ACTIVE_LEVEL);
       }
     }
   }

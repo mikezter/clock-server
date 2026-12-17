@@ -1,0 +1,11 @@
+[Unit]
+Description=Obegränsad: Bluetooth DualShock 4 controller bridge for Tetris and Snake
+After=network-online.target bluetooth.target
+
+[Service]
+ExecStart=%h/src/clock-server/gamepad/panel-gamepad
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

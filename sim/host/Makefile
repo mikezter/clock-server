@@ -11,6 +11,8 @@ HDRS     := $(wildcard ../stubs/esphome/*/*.h ../stubs/esphome/components/*/*.h)
             $(wildcard $(ROOT)/components/obegraensad_panel/*.h) \
             $(foreach a,$(ANIMS),$(wildcard $(ROOT)/components/$(a)/*.h))
 OUT      := ../build/animsim
+TEST_OUT := ../build/game_test
+TEST_SRCS := game_test.cpp $(ROOT)/components/tetris/tetris.cpp $(ROOT)/components/snake/snake.cpp
 CXX      ?= g++
 CXXFLAGS ?= -std=gnu++20 -O2 -Wall -Wextra -Wno-unused-parameter
 CPPFLAGS += -I../stubs -I$(ROOT)/components
@@ -25,6 +27,13 @@ $(OUT): $(SRCS) $(HDRS) Makefile
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(SRCS)
 
-.PHONY: clean
+$(TEST_OUT): $(TEST_SRCS) $(HDRS) Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -o $@ $(TEST_SRCS)
+
+.PHONY: clean test
+test: $(TEST_OUT)
+	$(TEST_OUT)
+
 clean:
-	rm -f $(OUT)
+	rm -f $(OUT) $(TEST_OUT)
