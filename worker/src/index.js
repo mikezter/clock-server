@@ -3,6 +3,7 @@
 // Routes:
 //   GET  /        -> control webpage with buttons
 //   POST /set     -> set the displayed image  body: {img: <int>, ttl: <seconds>, transition?: <int>}
+//   GET  /gallery -> saved drawings; GET/POST /gallery/items, GET/DELETE /gallery/items/<id>
 //   GET  /state   -> device polls this; returns "<img>", "12 <rev>" or, with a
 //                    chosen transition, "<img> <rev> <transition>", honoring expiry
 //
@@ -13,6 +14,8 @@
 import { DRAW_PAGE } from "./DRAW_PAGE";
 import { PAGE } from "./PAGE";
 import { WEATHER_PAGE } from "./WEATHER_PAGE";
+import { GALLERY_PAGE } from "./GALLERY_PAGE";
+import EMOJI from "./emoji.json";
 import { IMAGES } from "./IMAGES";
 import { fetchWeather, weatherFrame } from "./weather";
 import { servePwaAsset } from "./PWA";
@@ -29,6 +32,15 @@ const WEATHER_IMG = 16;     // image index of the current weather (POST /weather
 // 3 bottom. Anything else counts as random.
 const MAX_TRANSITION = 4 * 4 + 3;
 const transitionOf = (v) => (Number.isInteger(v) && v >= 0 && v <= MAX_TRANSITION ? v : 0);
+
+const isRows = (rows) =>
+  Array.isArray(rows) && rows.length === 16 && rows.every((v) => Number.isInteger(v) && v >= 0 && v <= 65535);
+
+// Gallery: saved drawings { id, name, icon, rows, createdAt }, one storage key each.
+const GALLERY_PREFIX = "gallery:";
+const GALLERY_MAX = 500;
+const NAME_MAX = 40;
+const ICON_MAX = 32; // UTF-16 units; the longest emoji (ZWJ sequences, flags) stay below
 
 // One panel = one Durable Object. Storage uses the synchronous KV API of the
 // SQLite backend (the only backend on the Workers Free plan). No timers or
@@ -88,6 +100,60 @@ export class Panel extends DurableObject {
     this.ctx.storage.kv.put("weather_rev", this.getWeatherRev() + 1);
     this.setImg(WEATHER_IMG, ttl, transition);
   }
+
+  // Newest first.
+  listGallery() {
+    const items = [...this.ctx.storage.kv.list({ prefix: GALLERY_PREFIX })].map(([, item]) => item);
+    return items.sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  getGalleryItem(id) {
+    return this.ctx.storage.kv.get(GALLERY_PREFIX + id) ?? null;
+  }
+
+  // Without id a new drawing, with id the existing one is overwritten.
+  saveGalleryItem({ id, name, icon, rows }) {
+    const old = id ? this.getGalleryItem(id) : null;
+    if (id && !old) return { error: "not found", status: 404 };
+    if (!old && this.listGallery().length >= GALLERY_MAX) return { error: "gallery is full", status: 409 };
+    const item = { id: old?.id ?? crypto.randomUUID(), name, icon, rows, createdAt: old?.createdAt ?? Date.now() };
+    this.ctx.storage.kv.put(GALLERY_PREFIX + item.id, item);
+    return { item };
+  }
+
+  deleteGalleryItem(id) {
+    return this.ctx.storage.kv.delete(GALLERY_PREFIX + id);
+  }
+}
+
+// /gallery/items[/<id>]: only for our own pages, so no CORS headers.
+async function gallery(request, panel, id) {
+  const json = (data, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+  if (request.method === "GET") {
+    if (!id) return json(await panel.listGallery());
+    const item = await panel.getGalleryItem(id);
+    return item ? json(item) : json({ error: "not found" }, 404);
+  }
+  if (request.method === "DELETE" && id) {
+    return (await panel.deleteGalleryItem(id)) ? json({ ok: true }) : json({ error: "not found" }, 404);
+  }
+  if (request.method === "POST" && !id) {
+    let body;
+    try {
+      body = (await request.json()) ?? {};
+    } catch (e) {
+      return json({ error: "bad json" }, 400);
+    }
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const icon = typeof body.icon === "string" ? body.icon.trim() : "";
+    if (!name || name.length > NAME_MAX) return json({ error: `name must have 1–${NAME_MAX} characters` }, 400);
+    if (!icon || icon.length > ICON_MAX) return json({ error: "icon must be one emoji" }, 400);
+    if (!isRows(body.rows)) return json({ error: "rows must be 16 integers 0–65535" }, 400);
+    if (body.id !== undefined && typeof body.id !== "string") return json({ error: "bad id" }, 400);
+    const { item, error, status } = await panel.saveGalleryItem({ id: body.id, name, icon, rows: body.rows });
+    return error ? json({ error }, status) : json(item);
+  }
+  return json({ error: "method not allowed" }, 405);
 }
 
 export default {
@@ -172,6 +238,19 @@ export default {
       });
     }
 
+    // --- Gallery of saved drawings ---
+    if (url.pathname === "/gallery") {
+      return new Response(GALLERY_PAGE, {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+    // Data of the icon chooser in the pixel editor
+    if (url.pathname === "/emoji.json" && request.method === "GET") {
+      return Response.json(EMOJI, { headers: { "Cache-Control": "public, max-age=86400" } });
+    }
+    const g = url.pathname.match(/^\/gallery\/items(?:\/([\w-]+))?$/);
+    if (g) return gallery(request, panel, g[1]);
+
     // --- PWA manifest, service worker, icons ---
     if (request.method === "GET") {
       const pwa = servePwaAsset(url.pathname);
@@ -193,7 +272,7 @@ export default {
         return new Response("bad json", { status: 400, headers: cors });
       }
       const rows = body.rows;
-      if (!Array.isArray(rows) || rows.length !== 16 || !rows.every(v => Number.isInteger(v) && v >= 0 && v <= 65535)) {
+      if (!isRows(rows)) {
         return new Response("rows must be 16 integers 0–65535", { status: 400, headers: cors });
       }
       await panel.setCustom(rows, transitionOf(body.transition));
