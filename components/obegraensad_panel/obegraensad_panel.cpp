@@ -15,8 +15,8 @@ namespace obegraensad_panel {
 static const char *const TAG = "obegraensad_panel";
 
 // BCM timing constants (LSB ON-time is configured per preset via set_bcm_lsb_us()).
-static constexpr uint32_t BCM_SETTLE_US = 30u;        // 0 mA settle after EN goes HIGH (>= 21 us needed for rail)
-static constexpr uint32_t BCM_SHIFT_US = 38u;         // 8 MHz HSPI (32 us wire + margin)
+static constexpr uint32_t BCM_SETTLE_US = 22u;        // 0 mA settle after EN goes HIGH (>= 21 us needed for rail)
+static constexpr uint32_t BCM_SHIFT_US = 33u;         // 8 MHz HSPI (32 us wire + 1 us margin; SPIBUSY polled before latch)
 static constexpr uint32_t BCM_MIN_TIMER_ON_US = 10u;  // >= 50 Timer1 ticks (timer-armed path)
 static constexpr uint32_t BCM_MIN_ON_US = 2u;         // >= 2 us (inline cycle-counted LSB roll-up)
 static constexpr uint32_t BCM_IDLE_US = 1000u;        // idle poll while panel is off
@@ -169,9 +169,9 @@ void ObegraensadPanel::dump_config() {
     const uint32_t period_us =
         ((1u << Canvas::PLANES) - 1u) * this->bcm_lsb_us_ + slots * (BCM_SETTLE_US + BCM_SHIFT_US);
     const uint32_t hz = period_us > 0 ? (1000000u + period_us / 2u) / period_us : 0u;
-    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz, curve=%s, split_msb=%s)",
+    ESP_LOGCONFIG(TAG, "  BCM: %d-bit (%d levels, OE=GPIO%d, LSB=%u us, ~%u Hz, curve=%s, split_msb=%s, CPU=%u MHz)",
                   Canvas::PLANES, 1 << Canvas::PLANES, this->oe_pin_, this->bcm_lsb_us_, hz,
-                  tone_curve_name(Canvas::CURVE), YESNO(split));
+                  tone_curve_name(Canvas::CURVE), YESNO(split), this->cpu_mhz_);
   } else {
     ESP_LOGCONFIG(TAG, "  Brightness output: %s", YESNO(this->brightness_output_ != nullptr));
   }

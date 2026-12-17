@@ -28,18 +28,18 @@ TONE_CURVES = {
 }
 
 # Safe, hardware-validated BCM presets: (planes, lsb_us, recommended_update_ms).
-# Dead time per plane is 68 us (30 us settle + 38 us 8 MHz HSPI shift); planes
+# Dead time per slot is 55 us (22 us settle + 33 us 8 MHz HSPI shift); slots
 # with 2..9 us ON-time use inline cycle-counted roll-up inside LATCH_AND_SHOW,
 # allowing custom bcm_lsb_us down to 4 us (2x dimming headroom above 2 us floor).
 BCM_PRESETS = {
     "4bit_30fps": (4, 320, 33),    # 16 levels,    ~197 Hz BCM, full-plane to 3.0%
-    "6bit_60fps": (6, 72, 16),     # 64 levels,    ~202 Hz BCM, full-plane to 3.0%
-    "7bit_60fps": (7, 36, 16),     # 128 levels,   ~198 Hz BCM, full-plane to 5.6% (6-bit @ 3%)
-    "8bit_60fps": (8, 20, 16),     # 256 levels,   ~177 Hz BCM, full-plane to 10% (6-bit @ 3%)
-    "9bit_60fps": (9, 8, 16),      # 512 levels,   ~213 Hz BCM, full-plane to 25% (6-bit @ 3%)
-    "10bit_60fps": (10, 4, 16),    # 1024 levels,  ~210 Hz BCM, full-plane to 50% (9b @ 25%, 6b @ 3%)
+    "6bit_60fps": (6, 72, 16),     # 64 levels,    ~203 Hz BCM, full-plane to 3.0%
+    "7bit_60fps": (7, 36, 16),     # 128 levels,   ~200 Hz BCM, full-plane to 5.6% (6-bit @ 3%)
+    "8bit_60fps": (8, 20, 16),     # 256 levels,   ~179 Hz BCM, full-plane to 10% (6-bit @ 3%)
+    "9bit_60fps": (9, 8, 16),      # 512 levels,   ~216 Hz BCM, full-plane to 25% (6-bit @ 3%)
+    "10bit_60fps": (10, 4, 16),    # 1024 levels,  ~213 Hz BCM, full-plane to 50% (9b @ 25%, 6b @ 3%)
 }
-BCM_DEAD_US = 68
+BCM_DEAD_US = 55
 BCM_MIN_LSB_US = 4
 BCM_MIN_TIMER_ON_US = 10
 BCM_MIN_HZ = 120.0

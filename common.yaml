@@ -34,6 +34,8 @@ substitutions:
 esphome:
   min_version: 2025.11.0
   name_add_mac_suffix: false
+  platformio_options:
+    board_build.f_cpu: 160000000L
   # Start at 100% brightness after setup completes.
   on_boot:
     priority: -100
